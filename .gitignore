@@ -25,6 +25,7 @@ slims8_akasia.sublime-workspace
 .env
 
 plugins/*
+!/plugins/shelf_cataloguer
 !plugins/read_counter/
 
 template/*
