@@ -167,7 +167,7 @@ function usulan_get_all(?string $status_filter = null): array
 /**
  * Perbarui status usulan oleh petugas dengan validasi transisi status.
  */
-function usulan_update_status(int $id, string $new_status, string $admin_note, int $reviewer_uid): array
+function usulan_update_status(int $id, string $new_status, string $admin_note, int $reviewer_uid, int $biblio_id = 0): array
 {
     $pdo = DB::getInstance();
     $stmt = $pdo->prepare("SELECT id, status FROM book_suggestion WHERE id = ? LIMIT 1");
@@ -181,7 +181,7 @@ function usulan_update_status(int $id, string $new_status, string $admin_note, i
     $current = $row['status'];
     $valid_transitions = [
         'diajukan'  => ['disetujui', 'ditolak'],
-        'disetujui' => ['tersedia'],
+        'disetujui' => ['tersedia', 'ditolak'],
     ];
 
     if (!isset($valid_transitions[$current]) || !in_array($new_status, $valid_transitions[$current], true)) {
@@ -196,8 +196,17 @@ function usulan_update_status(int $id, string $new_status, string $admin_note, i
         return ['ok' => false, 'error' => 'Catatan petugas maksimal 1000 karakter.'];
     }
 
-    $upd = $pdo->prepare("UPDATE book_suggestion SET status = ?, admin_note = ?, reviewed_by = ?, updated_at = ? WHERE id = ?");
+    if ($new_status === 'tersedia') {
+        $cek = $pdo->prepare("SELECT biblio_id FROM biblio WHERE biblio_id = ?");
+        $cek->execute([$biblio_id]);
+        if (!$cek->fetchColumn()) {
+            return ['ok' => false, 'error' => 'Isi ID bibliografi buku yang ada di katalog.'];
+        }
+    }
+
+    $upd = $pdo->prepare("UPDATE book_suggestion SET biblio_id = ?, status = ?, admin_note = ?, reviewed_by = ?, updated_at = ? WHERE id = ?");
     $ok = $upd->execute([
+        $new_status === 'tersedia' ? $biblio_id : null,
         $new_status,
         $admin_note !== '' ? $admin_note : null,
         $reviewer_uid,

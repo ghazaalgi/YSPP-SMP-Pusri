@@ -206,6 +206,9 @@ try {
                                             <strong>Catatan Pustakawan:</strong> <?= usulan_escape($item['admin_note']) ?>
                                         </div>
                                     <?php endif; ?>
+                                    <?php if (!empty($item['biblio_id'])) : ?>
+                                        <a class="d-block mt-1" href="index.php?p=show_detail&id=<?= (int)$item['biblio_id'] ?>">Lihat buku di katalog</a>
+                                    <?php endif; ?>
                                     <div class="small text-muted mt-1">
                                         Diajukan: <?= usulan_escape($item['created_at']) ?>
                                     </div>
