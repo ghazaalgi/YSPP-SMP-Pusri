@@ -99,5 +99,13 @@ else
     echo "Admin password already initialized, skipping."
 fi
 
+# Fix file permissions for Docker
+for dir in config files images repository; do
+    target="/var/www/html/$dir"
+    [ -d "$target" ] || mkdir -p "$target"
+    chown -R www-data:www-data "$target"
+    chmod -R 775 "$target"
+done
+
 # Start the PHP application
 exec "$@"
