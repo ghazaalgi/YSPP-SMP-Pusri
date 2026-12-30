@@ -49,12 +49,17 @@ try {
             $suggestion_id = (int)($_POST['suggestion_id'] ?? 0);
             $new_status = trim((string)($_POST['action_status'] ?? ''));
             $admin_note = trim((string)($_POST['admin_note'] ?? ''));
-            $feedback = usulan_update_status($suggestion_id, $new_status, $admin_note, (int)($_SESSION['uid'] ?? 0));
+            $feedback = usulan_update_status($suggestion_id, $new_status, $admin_note, (int)($_SESSION['uid'] ?? 0), (int)($_POST['biblio_id'] ?? 0));
         }
     }
 
     $suggestions = usulan_get_all($status_filter !== '' ? $status_filter : null);
+    $per_page = 25;
+    $total_pages = max(1, (int)ceil(count($suggestions) / $per_page));
+    $page = min($total_pages, max(1, (int)($_GET['hal'] ?? 1)));
+    $suggestions = array_slice($suggestions, ($page - 1) * $per_page, $per_page);
 } catch (\Throwable $e) {
+    $page = $total_pages = 1;
     $feedback = ['ok' => false, 'error' => 'Terjadi kesalahan saat membaca atau memperbarui data usulan.'];
     $suggestions = [];
 }
@@ -104,7 +109,7 @@ try {
                 <tbody>
                     <?php foreach ($suggestions as $row) :
                         $meta = usulan_status_meta((string)$row['status']);
-                        $matches = usulan_find_existing_catalog((string)$row['title'], 3);
+                        $matches = in_array($row['status'], ['diajukan', 'disetujui'], true) ? usulan_find_existing_catalog((string)$row['title'], 3) : [];
                     ?>
                         <tr>
                             <td class="small"><?= usulan_escape($row['created_at']) ?></td>
@@ -156,8 +161,10 @@ try {
                                     <form method="post" action="<?= usulan_escape($self_url . ($status_filter !== '' ? '&status=' . urlencode($status_filter) : '')) ?>">
                                         <?= CSRF::getHiddenInputString(); ?>
                                         <input type="hidden" name="suggestion_id" value="<?= (int)$row['id'] ?>">
-                                        <input type="text" name="admin_note" class="form-control form-control-sm mb-1" placeholder="Catatan rak/info (opsional)">
-                                        <button type="submit" name="action_status" value="tersedia" class="btn btn-sm btn-success btn-block">
+                                        <input type="text" name="admin_note" class="form-control form-control-sm mb-1" placeholder="Catatan, atau alasan jika ditolak">
+                                        <input type="number" min="1" name="biblio_id" class="form-control form-control-sm mb-1" placeholder="ID bibliografi" value="<?= (int)($matches[0]['biblio_id'] ?? 0) ?: '' ?>">
+                                        <button type="submit" name="action_status" value="ditolak" class="btn btn-sm btn-outline-danger btn-block mb-1">Tolak</button>
+                                        <button type="submit" name="action_status" value="tersedia" class="btn btn-sm btn-success btn-block" formnovalidate>
                                             Tandai Tersedia
                                         </button>
                                     </form>
@@ -170,5 +177,8 @@ try {
                 </tbody>
             </table>
         </div>
+        <?php for ($i = 1; $i <= $total_pages; $i++) : ?>
+            <a class="btn btn-sm <?= $i === $page ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= usulan_escape($self_url . ($status_filter !== '' ? '&status=' . urlencode($status_filter) : '') . '&hal=' . $i) ?>"><?= $i ?></a>
+        <?php endfor; ?>
     <?php endif; ?>
 </div>
