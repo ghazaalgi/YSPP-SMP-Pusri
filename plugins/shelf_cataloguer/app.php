@@ -28,7 +28,6 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>Shelf Cataloguer</title>
     <script defer src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"></script>
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <link rel="stylesheet" href="<?= SWB ?>plugins/shelf_cataloguer/assets/app.php.css">
 </head>
 <body x-data="shelfCataloger(<?= htmlspecialchars(json_encode($apiUrl), ENT_QUOTES, 'UTF-8') ?>)">
@@ -92,7 +91,7 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
 
       <!-- Step 1: Scan / ISBN Input -->
       <div class="card">
-        <label for="isbn-box">Scan ISBN (USB Scanner or Camera)</label>
+        <label for="isbn-box">Scan ISBN (USB Scanner)</label>
         <div class="row">
           <input
             id="isbn-box"
@@ -110,11 +109,8 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
           </button>
         </div>
         <div class="row" style="margin-top:8px;">
-          <button type="button" class="btn btn-secondary" @click="toggleScanner()" x-text="scannerOpen ? 'Close Camera' : 'Camera Scan'"></button>
-          <button type="button" class="btn btn-secondary" x-show="scannerOpen && torchSupported" @click="toggleTorch()" x-text="torchOn ? 'Flash Off' : 'Flash On'"></button>
           <button type="button" class="btn btn-secondary" @click="startManualEntry()">No Barcode / Manual</button>
         </div>
-        <div id="reader" x-show="scannerOpen"></div>
       </div>
 
       <!-- Step 2A: Existing Title -> Add Copies -->
@@ -168,9 +164,9 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
             <template x-if="!coverPreview"><span>No Cover</span></template>
           </div>
           <div style="flex:1; display:flex; flex-direction:column; gap:6px;">
-            <label style="margin:0;">Front Cover Photo (resized before upload)</label>
-            <input type="file" accept="image/*" capture="environment" @change="handleCoverFile($event)">
-            <span style="font-size:0.75rem; color:#64748b;">Leave untouched to keep the fetched cover, or snap a photo to replace it.</span>
+            <label style="margin:0;">Front Cover Image</label>
+            <input type="file" accept="image/*" @change="handleCoverFile($event)">
+            <span style="font-size:0.75rem; color:#64748b;">Leave untouched to keep the fetched cover, or pick another photo to replace it.</span>
           </div>
         </div>
 
@@ -269,7 +265,6 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
 
   <script>
     function shelfCataloger(apiUrl) {
-      let qrScanner = null;
       let toastTimer = null;
       let objectUrl = null;
 
@@ -280,9 +275,6 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
         canWrite: true,
         sessionExpired: false,
         showDefaults: false,
-        scannerOpen: false,
-        torchSupported: false,
-        torchOn: false,
         isbnInput: '',
         lookupSource: null,
         copies: 1,
@@ -362,7 +354,6 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
             this.focusIsbn();
             return;
           }
-          await this.stopScanner();
           this.mode = 'looking';
           this.clearCover();
 
@@ -396,7 +387,6 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
         },
 
         startManualEntry() {
-          this.stopScanner();
           this.clearCover();
           this.book = { isbn: this.isbnInput.trim(), title: '', authors: '', publisher: '', publish_year: '', edition: '', classification: '', notes: '', cover_url: null };
           this.lookupSource = null;
@@ -488,66 +478,6 @@ $editBaseUrl = SWB . 'admin/modules/bibliography/index.php';
           this.existing = {};
           this.clearCover();
           this.focusIsbn();
-        },
-
-        async toggleScanner() {
-          if (this.scannerOpen) {
-            await this.stopScanner();
-            return;
-          }
-          if (typeof Html5Qrcode === 'undefined') {
-            this.showToast('Camera library failed to load.', 'error');
-            return;
-          }
-          this.scannerOpen = true;
-          this.torchOn = false;
-          this.torchSupported = false;
-          await this.$nextTick();
-
-          try {
-            qrScanner = new Html5Qrcode('reader', {
-              formatsToSupport: [
-                Html5QrcodeSupportedFormats.EAN_13,
-                Html5QrcodeSupportedFormats.EAN_8,
-              ],
-            });
-            await qrScanner.start(
-              { facingMode: 'environment' },
-              { fps: 10, qrbox: { width: 260, height: 130 } },
-              (decodedText) => {
-                if (this.isValidIsbn(decodedText)) {
-                  this.isbnInput = decodedText;
-                  this.lookupByInput();
-                }
-              },
-              () => {}
-            );
-            const track = qrScanner.getRunningTrackCapabilities?.();
-            this.torchSupported = !!(track && track.torch);
-          } catch (e) {
-            this.showToast('Camera unavailable (check HTTPS & permission).', 'error', 4200);
-            await this.stopScanner();
-          }
-        },
-
-        async toggleTorch() {
-          if (!qrScanner || !this.torchSupported) return;
-          try {
-            this.torchOn = !this.torchOn;
-            await qrScanner.applyVideoConstraints({ advanced: [{ torch: this.torchOn }] });
-          } catch {
-            this.torchOn = false;
-          }
-        },
-
-        async stopScanner() {
-          if (qrScanner) {
-            try { await qrScanner.stop(); qrScanner.clear(); } catch {}
-            qrScanner = null;
-          }
-          this.scannerOpen = false;
-          this.torchOn = false;
-          this.torchSupported = false;
         },
       };
     }

@@ -380,6 +380,9 @@ if ($action === 'save') {
 
     if ($coverError !== null) {
         error_log('[shelf_cataloguer] ' . $coverError);
+        jsonResponse([
+            'error' => 'Cover download failed: ' . $coverError . ' Please retry or upload a cover image manually.',
+        ], 502);
     }
 
     $lockAcquired = false;
@@ -575,9 +578,6 @@ if ($action === 'save') {
         'item_codes'    => $createdCodes,
         'indexed'       => $indexed,
         'cover_saved'   => $coverFilename !== null,
-        'cover_warning' => $coverError !== null
-            ? 'Book saved, but the cover could not be downloaded.'
-            : null,
     ]);
 }
 
