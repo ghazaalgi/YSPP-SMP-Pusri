@@ -2,6 +2,10 @@
     box-sizing: border-box;
 }
 
+[x-cloak] {
+    display: none !important;
+}
+
 body {
     margin: 0; font-family: system-ui, -apple-system, sans-serif;
     background: #f1f5f9;
@@ -23,23 +27,26 @@ body {
         grid-template-columns: 1.35fr 0.65fr;
         padding: 16px;
     }
-    .card {
-        background: #fff;
-        border: 1px solid #cbd5e1;
-        border-radius: 10px;
-        padding: 14px;
-    }
-    .row {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-        align-items: center;
-    }
-    .grid2 {
-        display: grid;
-        gap: 10px;
-        grid-template-columns: 1fr;
-    }
+}
+
+.card {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 14px;
+}
+
+.row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.grid2 {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: 1fr;
 }
 
 @media (min-width: 520px) {
