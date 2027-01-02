@@ -813,7 +813,7 @@ msgstr "Tanggal Pinjam"
 #: lib/contents/download_current_loan.inc.php:64
 #: lib/contents/member.inc.php:383
 msgid "Due Date"
-msgstr "Tanggal Kembali"
+msgstr "Jatuh Tempo"
 
 #: admin/modules/bibliography/checkout_item.php:116
 #: admin/modules/bibliography/dl_print.php:316
@@ -3637,7 +3637,7 @@ msgstr "Eksemplar {itemCode} saat ini sudah dipesan oleh anggota {member}"
 
 #: admin/modules/circulation/circulation_action.php:344
 msgid "Item {itemCode} successfully returned on&nbsp;{returnDate}"
-msgstr "Eksemplar {itemCode} berhasi dikembalikan pada&nbsp;{returnDate}"
+msgstr "Eksemplar {itemCode} berhasil dikembalikan pada&nbsp;{returnDate}"
 
 #: admin/modules/circulation/circulation_action.php:346
 #: admin/modules/circulation/circulation_action.php:516

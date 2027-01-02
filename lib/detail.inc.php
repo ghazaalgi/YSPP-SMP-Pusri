@@ -243,17 +243,27 @@ HTML;
         return false;
       }
       $_output = '<div class="flex flex-col">';
+      $itemLoan = \SLiMS\DB::getInstance()->prepare('SELECT due_date FROM loan
+          WHERE item_code=? AND is_lent=1 AND is_return=0 LIMIT 1');
+      $escapeItem = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
+      $infoItem = \SLiMS\DB::getInstance()->prepare('SELECT c.coll_type_name, m.location_id
+          FROM item i LEFT JOIN mst_coll_type c ON c.coll_type_id=i.coll_type_id
+          LEFT JOIN mst_location m ON m.location_id=i.location_id WHERE i.item_code=?');
       foreach ($copies as $copy_d) {
-        // check if this collection is on loan
-        $loan_stat_q = $this->db->query('SELECT due_date FROM loan AS l
-            LEFT JOIN item AS i ON l.item_code=i.item_code
-            WHERE l.item_code=\''.$copy_d['item_code'].'\' AND is_lent=1 AND is_return=0');
-
-        if ($loan_stat_q->num_rows > 0) {
-            $loan_stat_d = $loan_stat_q->fetch_row();
+        $infoItem->execute([$copy_d['item_code']]);
+        $kategori = $infoItem->fetch(\PDO::FETCH_ASSOC);
+        $itemLoan->execute([$copy_d['item_code']]);
+        $loan_stat_d = $itemLoan->fetch(\PDO::FETCH_NUM);
+        if ($loan_stat_d) {
             list($avail_class, $avail_status) = ['item-onloan', __('Currently On Loan (Due on ').date($sysconf['date_format'], strtotime($loan_stat_d[0])).')'];
+        } else if (($copy_d['item_status_id'] ?? '') === 'MIS' || in_array(strtolower((string)($copy_d['item_status_name'] ?? '')), ['hilang','missing'],true)) {
+            list($avail_class, $avail_status) = ['item-notforloan', 'Tidak tersedia · Hilang'];
+        } else if (empty($kategori['coll_type_name']) || empty($kategori['location_id'])) {
+            list($avail_class, $avail_status) = ['item-notforloan', 'Lokasi atau tipe koleksi perlu diperiksa petugas'];
         } else if ($copy_d['no_loan']) {
             list($avail_class, $avail_status) = ['item-notforloan', __('Available but not for loan').' - '.$copy_d['item_status_name']];
+        } else if (in_array(strtolower(trim($kategori['coll_type_name'])), ['reference','referensi'], true)) {
+            list($avail_class, $avail_status) = ['item-notforloan', 'Referensi · Baca di tempat'];
         } else {
             $this->total_item_available++;
             list($avail_class, $avail_status) = ['item-available', __('Available').(trim($copy_d['item_status_name']??'')?' - '.$copy_d['item_status_name']:'')];
@@ -266,7 +276,11 @@ HTML;
           $location_name .= ' ('.$copy_d['site'].')';
         }
 
-        $call_number = empty($call_number) ? __('Location name is not set') : $call_number;
+        $call_number = empty($call_number) ? 'Nomor panggil belum diisi' : $call_number;
+        $location_name = $escapeItem($location_name);
+        $call_number = $escapeItem($call_number);
+        $item_code = $escapeItem($item_code);
+        $avail_status = $escapeItem($avail_status);
         $_output .= <<<HTML
             <div class="w-100 flex flex-row w-full">
                 <div class="col-7 flex flex-row border border-gray-300 p-3">
@@ -285,7 +299,7 @@ HTML;
             </div>
         HTML;
 
-        $loan_stat_q->free_result();
+        $itemLoan->closeCursor();
       }
       $_output .= '</div>';
       return $_output;

@@ -211,10 +211,10 @@ $_uname = (isset($_COOKIE['uname'])) ? trim($_COOKIE['uname']) : '';
             }
         ?>
 
-            <div class="heading1"><?php echo __('Username'); ?></div>
+            <label class="heading1" for="userName">Nama pengguna</label>
             <div class="login_input"><input type="text" name="userName" id="userName" class="login_input" required /></div>
-            <div class="heading1"><?php echo __('Password'); ?></div>
-            <div class="login_input"><input type="password" name="passWord" class="login_input" autocomplete="off" required /></div>
+            <label class="heading1" for="staffPassword">Kata sandi</label>
+            <div class="login_input"><input type="password" name="passWord" id="staffPassword" class="login_input" autocomplete="off" required /></div>
             <?= \Volnix\CSRF\CSRF::getHiddenInputString() ?>
             
             <!-- Captcha in form - start -->
@@ -237,7 +237,7 @@ $_uname = (isset($_COOKIE['uname'])) ? trim($_COOKIE['uname']) : '';
                         <?php endif; ?>
                     </div>
                 </div>
-                <input type="submit" name="logMeIn" value="<?php echo __('Login'); ?>" class="loginButton" />
+                <input type="submit" name="logMeIn" value="Masuk Petugas" class="loginButton" />
                 <input type="button" value="Home" class="homeButton" onclick="javascript: location.href = 'index.php';" />
             </div>
         <?php } ?>

@@ -27,84 +27,79 @@ var ratio;
 var dataUrl;
 var sep;
 var pause;
+var preview;
 
-function loadcam(t) {
-  video = document.querySelector("#my_vid");
-  canvas = document.querySelector('#my_canvas');
-  preview = document.querySelector('#my_preview');
-  context = canvas.getContext("2d");
-  canvas.style.visibility = "hidden";
-  video.style.visibility = "visible";
-  canvas.height = video.height;
-  canvas.width = video.width;
-  pause = false;
-  var options;
-  var onCameraFail = function (e) {
-      console.log('Camera did not work.', e);
-      alert('Camera did not work.', e);
-      $('#btn_pause').attr('disabled', 'disabled');
-  };
-
-  window.URL = window.URL || window.webkitURL || window.mozURL || window.msURL;
-  if (navigator.getUserMedia) {
-      navigator.getUserMedia(
-          { "video": true },
-          function(stream) {
-              // video.src = stream;
-              // video.play();
-							// streamRef = stream;
-							video.setAttribute("autoplay", true);
-							video.setAttribute('muted', true);
-							video.setAttribute('playsinline', true);
-							video.srcObject = stream;
-							video.addEventListener('loadedmetadata', function () {
-								video.play();
-								localMediaStream = stream;
-								// resolve();
-							});
-	
-					},
-          onCameraFail
-      );
-  }
-  else {
-      navigator.getUserMedia = navigator.webkitGetUserMedia || navigator.mozGetUserMedia || navigator.msGetUserMedia;
-      navigator.getUserMedia({
-				"video": true 
-			},
-				function (stream) {
-						// video.src = window.URL.createObjectURL(stream);
-						// video.play();
-            // streamRef = stream;
-            video.setAttribute("autoplay", true);
-            video.setAttribute('muted', true);
-            video.setAttribute('playsinline', true);
-            video.srcObject = stream;
-            video.addEventListener('loadedmetadata', function () {
-							video.play();
-							localMediaStream = stream;
-                // resolve();
-            });
-
-				},
-				onCameraFail
-      );
-  }
+async function loadcam(t) {
+  const player = document.querySelector('#my_vid');
+  const box = document.querySelector('#my_container');
+  const toggle = document.querySelector('#btn_pause');
+  if (!player || !box || !toggle) return;
+  document.querySelector('#ys-camera-error')?.remove();
   t.disabled = true;
-  $('#btn_pause').removeAttr('disabled');
-};
+  toggle.disabled = true;
+  let stream;
+  function stop() {
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    if (localMediaStream === stream) localMediaStream = null;
+    player.srcObject = null;
+  }
+  try {
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      stream = await navigator.mediaDevices.getUserMedia({video:true, audio:false});
+    } else {
+      const get = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia;
+      if (!get) throw new Error('Kamera tidak tersedia');
+      stream = await new Promise((ok, fail) => get.call(navigator, {video:true}, ok, fail));
+    }
+    if (!player.isConnected) {stop();return;}
+    video = player;
+    canvas = document.querySelector('#my_canvas');
+    preview = document.querySelector('#my_preview');
+    context = canvas.getContext('2d');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    await video.play();
+    if (!player.isConnected) {stop();return;}
+    localMediaStream = stream;
+    pause = false;
+    canvas.style.visibility = 'hidden';
+    player.style.visibility = 'visible';
+    toggle.disabled = false;
+    const observer = new MutationObserver(() => {
+      if (!player.isConnected) closeCamera();
+    });
+    function closeCamera() {
+      observer.disconnect();
+      window.removeEventListener('pagehide',closeCamera);
+      stop();
+    }
+    observer.observe(document.body,{childList:true,subtree:true});
+    window.addEventListener('pagehide',closeCamera);
+  } catch (err) {
+    stop();
+    t.disabled = false;
+    const notice = document.createElement('p');
+    notice.id = 'ys-camera-error';
+    notice.setAttribute('role','alert');
+    notice.textContent = 'Kamera belum dapat dibuka. Periksa izin kamera, gunakan HTTPS atau localhost, atau pilih berkas foto.';
+    box.before(notice);
+  }
+}
 
 function snapshot(t) {
   if (localMediaStream) {
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const k = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
+      const w = video.videoWidth*k, h = video.videoHeight*k;
+      context.drawImage(video,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
       if (canvas.style.visibility == "visible") {
-          t.innerHTML = "Capture";
+          t.textContent = "Ambil gambar";
           canvas.style.visibility = "hidden";
           video.style.visibility = "visible";
           pause = false;
       }
       else {
-          t.innerHTML = "Play";
+          t.textContent = "Ulangi foto";
           canvas.style.visibility = "visible";
           video.style.visibility = "hidden";
           pause = true;
@@ -114,39 +109,25 @@ function snapshot(t) {
 }
 
 function aspect(t) {
-  switch(t.value) {
-    case "1":
-      $('#my_frame').width(240).height(240);
-      break;
-    case "2":
-      $('#my_frame').width(160).height(240);
-      break;
-    case "3":
-      $('#my_frame').width(180).height(240);
-      break;
-  }
-  w = $('#my_frame').width();
-  h = $('#my_frame').height();
-  preview.width = w;
-  preview.height = h;
-  if (pause) {
-    set();
-  }
+  const frame = document.querySelector('#my_frame');
+  frame.dataset.ratio = t.value;
+  const target = document.querySelector('#my_preview');
+  target.width = ({1:240,2:160,3:180})[t.value] || 160;
+  target.height = 240;
+  frame.style.width = target.width + 'px';
+  frame.style.height = target.height + 'px';
+  if (pause && localMediaStream) set();
 }
 
 function set() {
-  var div = $('#my_frame');
-  var parent = div.parent();
-  var parent_pos = parent.offset();
-  border_left = parseInt(parent.css('borderLeftWidth'));
-  border_top = parseInt(parent.css('borderTopWidth'));
-  var div_pos = div.offset();
-  the_left = div_pos.left - parent_pos.left - border_left;
-  the_top = div_pos.top - parent_pos.top - border_top;
+  const frame = document.querySelector('#my_frame').getBoundingClientRect();
+  const area = canvas.getBoundingClientRect();
+  if (!area.width || !area.height) return;
+  const x = canvas.width/area.width, y = canvas.height/area.height;
+  const ctx = preview.getContext('2d');
+  ctx.drawImage(canvas, (frame.left-area.left)*x, (frame.top-area.top)*y,
+    frame.width*x, frame.height*y, 0, 0, preview.width, preview.height);
 
-  var ctxprv = preview.getContext('2d');
-  ctxprv.drawImage(canvas, the_left, the_top, div.width(), div.height(), 0, 0, preview.width, preview.height);
-  
   switch ($('#cmb_format').val()) {
     case "png":
       dataUrl = preview.toDataURL();
@@ -164,7 +145,7 @@ function set() {
 
 function resetvalue() {
 	$('textarea#base64picstring').val('');	
-	$('#btn_pause').trigger('click');
+	if (pause && localMediaStream) $('#btn_pause').trigger('click');
 }
 //~ 
 //~ $(function() {}).keypress(function(event) {

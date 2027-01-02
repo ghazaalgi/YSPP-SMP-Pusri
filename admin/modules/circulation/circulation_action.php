@@ -48,41 +48,35 @@ require MDLBS.'circulation/circulation_base_lib.inc.php';
 function visitOnLoan($member_id)
 {
     global $dbs;
-    $now = date('Y-m-d');
-    // check if already checkin
-    $query = $dbs->query('SELECT visitor_id FROM visitor_count WHERE member_id=\''.$member_id.'\' AND checkin_date LIKE \''.$now.'%\'');
-    if ($query->num_rows < 1) {
-        // get data
-        $mquery = $dbs->query('SELECT member_name, inst_name FROM member WHERE member_id=\''.$member_id.'\'');
-        $mdata = $mquery->fetch_row();
-        $member_name = $dbs->escape_string($mdata[0]);
-        $institution = $mdata[1];
-        // insert visit
-        $checkin_date  = date('Y-m-d H:i:s');
-        $insert = $dbs->query("INSERT INTO visitor_count (member_id, member_name, institution, checkin_date) VALUES ('$member_id', '$member_name', '$institution', '$checkin_date')");
-        if (!$insert) {
-            toastr(__('ERROR! Can\'t insert visitor counter data'))->error();
-            return false;
-        }
-    }
-
+    // Pencatatan kunjungan tidak boleh gagal hanya karena nama institusi berisi apostrof.
+    $dbs->execute_query("INSERT INTO visitor_count (member_id,member_name,institution,checkin_date)
+        SELECT m.member_id,m.member_name,m.inst_name,NOW() FROM member m
+        WHERE m.member_id=? AND NOT EXISTS (SELECT 1 FROM visitor_count v WHERE v.member_id=m.member_id
+            AND v.checkin_date>=CURRENT_DATE AND v.checkin_date<CURRENT_DATE + INTERVAL 1 DAY)", [$member_id]);
     return true;
+}
+
+if (isset($_POST['finish']) || isset($_POST['tempLoanID']) || isset($_POST['overrideID'])
+    || isset($_POST['process']) || isset($_POST['removeID'])) {
+    if (!TransaksiYspp::sah()) {
+        TransaksiYspp::pesan('Transaksi ini sudah berakhir atau akses ditolak. Buka kembali Sirkulasi.');
+        exit;
+    }
 }
 
 // transaction is finished
 if (isset($_POST['finish'])) {
     // create circulation object
-    $memberID = $dbs->escape_string($_SESSION['memberID']);
-    $circulation = new circulation($dbs, $memberID);
+    $memberID = $_SESSION['memberID'];
+    $circulation = new circulation($dbs, $dbs->real_escape_string($memberID));
     // finish loan transaction    
     $flush = $circulation->finishLoanSession();
     if ($flush == TRANS_FLUSH_ERROR) {
         // write log
         writeLog('member', $memberID, 'circulation', 'ERROR : '.$dbs->escape_string($_SESSION['realname']).' FAILED finish circulation transaction with member ('.$memberID.')', 'Transaction', 'Failed');
-        toastr(__('ERROR! Loan data can\'t be saved to database'))->error();
-        // set error result
-        dump($circulation->error);
+        TransaksiYspp::pesan($circulation->error);
     } else {
+        unset($_SESSION['ys_transaksi'], $_SESSION['ys_override']);
         // insert visitor log
         visitOnLoan($memberID);
         // hook method on after successful transaction
@@ -101,7 +95,7 @@ if (isset($_POST['finish'])) {
             // open receipt windows
             echo 'parent.openWin(\''.MWB.'circulation/pop_loan_receipt.php\', \'popReceipt\', 350, 500, true);';
         }
-        echo 'parent.$(\'#mainContent\').simbioAJAX(\''.MWB.'circulation/index.php\', {method: \'post\', addData: \'finishID='.$memberID.'\'});';
+        echo 'parent.$(\'#mainContent\').simbioAJAX(\''.MWB.'circulation/index.php\', {method: \'post\', addData: \'finishID='.rawurlencode($memberID).'\'});';
         echo '</script>';
     }
     exit();
@@ -121,10 +115,18 @@ if (isset($_POST['process']) AND isset($_POST['loanID'])) {
         $circulation->holiday_date = $_SESSION['holiday_date'];
         if ($_POST['process'] == 'return') {
             $return_status = $circulation->returnItem($loanID);
+            if ($return_status === false) {
+                TransaksiYspp::pesan($circulation->error);
+                exit;
+            }
+            if ($circulation->pinjamanLain) {
+                TransaksiYspp::pesan('Hanya pinjaman anggota ini yang ditutup. Kode masih dipinjam pada catatan lain. Cocokkan kartu dan riwayat sebelum memprosesnya.');
+            }
             // write log
             writeLog('member', $dbs->escape_string($_SESSION['memberID']), 'circulation', $dbs->escape_string($_SESSION['realname']).' return item '.$loan_d[0].' for member ('.$dbs->escape_string($_SESSION['memberID']).')', 'Loan', 'Return');
-            if ($circulation->loan_have_overdue) {
-                toastr(__('Overdue fines inserted to fines database'))->success();
+            if ($circulation->loan_have_overdue && !$circulation->pinjamanLain) {
+                toastr(!empty($circulation->dendaKembali['value']) ? 'Denda keterlambatan tercatat.' :
+                    'Buku terlambat. Buka Denda dan barang jika ada kewajiban pengganti.')->info();
             }
             echo '<script type="text/javascript">';
             if ($return_status === ITEM_RESERVED) {
@@ -138,6 +140,10 @@ if (isset($_POST['process']) AND isset($_POST['loanID'])) {
             $circulation->holiday_dayname = $_SESSION['holiday_dayname'];
             $circulation->holiday_date = $_SESSION['holiday_date'];
             $extend_status = $circulation->extendItemLoan($loanID);
+            if ($extend_status === false) {
+                TransaksiYspp::pesan($circulation->error);
+                exit;
+            }
             if ($extend_status === ITEM_RESERVED) {
                 toastr(__('Item CANNOT BE Extended! This Item is being reserved by other member'))->warning();
                 echo '<script type="text/javascript">';
@@ -147,7 +153,7 @@ if (isset($_POST['process']) AND isset($_POST['loanID'])) {
                 // write log
                 writeLog('member', $dbs->escape_string($_SESSION['memberID']), 'circulation', $dbs->escape_string($_SESSION['realname']).' extend loan for item '.$loan_d[0].' for member ('.$dbs->escape_string($_SESSION['memberID']).')', 'Loan', 'Extended');
                 toastr(__('Loan Extended'))->success();
-                if ($circulation->loan_have_overdue) {
+                if (!empty($circulation->dendaKembali['value'])) {
                     toastr(__('Overdue fines inserted to fines database'))->success();
                 }
                 echo '<script type="text/javascript">';
@@ -161,7 +167,9 @@ if (isset($_POST['process']) AND isset($_POST['loanID'])) {
 
 // add temporary item to session
 if (isset($_POST['tempLoanID'])) {
-    $_POST['tempLoanID'] = $dbs->escape_string($_POST['tempLoanID']);
+    unset($_SESSION['ys_override']);
+    if (!is_string($_POST['tempLoanID'])) exit;
+    $kodeAman = htmlspecialchars($_POST['tempLoanID'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     // create circulation object
     $circulation = new circulation($dbs, $dbs->escape_string($_SESSION['memberID']));
     // set holiday settings
@@ -169,12 +177,15 @@ if (isset($_POST['tempLoanID'])) {
     $circulation->holiday_date = $_SESSION['holiday_date'];
     // add item to loan session
     $add = $circulation->addLoanSession(trim($_POST['tempLoanID']));
+    if (($add === LOAN_LIMIT_REACHED && $sysconf['loan_limit_override']) || $add === ITEM_RESERVED) {
+        $_SESSION['ys_override'] = [$_POST['tempLoanID'], $add];
+    }
     if ($add == LOAN_LIMIT_REACHED) {
         echo '<html>';
         echo '<body>';
         if ($sysconf['loan_limit_override']) {
             // hidden form holding item code
-            echo '<form method="post" name="overrideForm" action="'.MWB.'circulation/circulation_action.php"><input type="hidden" name="overrideID" value="'.$_POST['tempLoanID'].'" /></form>';
+            echo '<form method="post" name="overrideForm" action="'.MWB.'circulation/circulation_action.php"><input type="hidden" name="overrideID" value="'.$kodeAman.'" />'.TransaksiYspp::token().'</form>';
             echo '<script type="text/javascript">';
             echo 'var confOverride = confirm(\''.__('Loan Limit Reached!').'\' + "\n" + \''.__('Do You Want To Overide This?').'\');';
             echo 'if (confOverride) { ';
@@ -195,7 +206,7 @@ if (isset($_POST['tempLoanID'])) {
         echo '<html>';
         echo '<body>';
         echo '<form method="post" name="overrideForm" action="'.MWB.'circulation/circulation_action.php">';
-        echo '<input type="hidden" name="overrideID" value="'.$_POST['tempLoanID'].'" /></form>';
+        echo '<input type="hidden" name="overrideID" value="'.$kodeAman.'" />'.TransaksiYspp::token().'</form>';
         echo '<script type="text/javascript">';
         echo 'var confOverride = confirm(\''.__('WARNING! This Item is reserved by another member').'\' + "\n" + \''.__('Do You Want To Overide This?').'\');';
         echo 'if (confOverride) { ';
@@ -241,15 +252,23 @@ if (isset($_POST['tempLoanID'])) {
 
 // loan limit override
 if (isset($_POST['overrideID']) AND !empty($_POST['overrideID'])) {
-    // define constant
-    define('IGNORE_LOAN_RULES', 1);
+    $exception = $_SESSION['ys_override'] ?? [];
+    unset($_SESSION['ys_override']);
+    if (!$exception || $exception[0] !== $_POST['overrideID'] ||
+        ($exception[1] === LOAN_LIMIT_REACHED && !$sysconf['loan_limit_override'])) {
+        TransaksiYspp::pesan('Konfirmasi sudah kedaluwarsa. Pindai kembali kode.');
+        exit;
+    }
     // create circulation object
     $circulation = new circulation($dbs, $dbs->escape_string($_SESSION['memberID']));
     // set holiday settings
     $circulation->holiday_dayname = $_SESSION['holiday_dayname'];
     $circulation->holiday_date = $_SESSION['holiday_date'];
     // add item to loan session
-    $add = $circulation->addLoanSession($_POST['overrideID']);
+    $add = $circulation->addLoanSession(trim($_POST['overrideID']), $exception[1]);
+    if ($add !== ITEM_SESSION_ADDED) {
+        toastr('Tidak dapat menambahkan kode. Periksa ketersediaan dan batas anggota.')->error();
+    }
     echo '<script type="text/javascript">';
     echo 'location.href = \'loan.php\';';
     echo '</script>';
@@ -257,13 +276,12 @@ if (isset($_POST['overrideID']) AND !empty($_POST['overrideID'])) {
 }
 
 // remove temporary item session
-if (isset($_GET['removeID'])) {
+if (isset($_POST['removeID'])) {
     // create circulation object
     $circulation = new circulation($dbs, $dbs->escape_string($_SESSION['memberID']));
     // remove item from loan session
-    $circulation->removeLoanSession($_GET['removeID']);
-    $msg = str_replace('{removeID}', $_GET['removeID'], __('Item {removeID} removed from session')); //mfc
-    toastr($msg)->success();
+    $circulation->removeLoanSession($_POST['removeID']);
+    toastr('Eksemplar dihapus dari antrean.')->success();
     echo '<script type="text/javascript">';
     echo 'location.href = \'loan.php\';';
     echo '</script>';
@@ -272,22 +290,31 @@ if (isset($_GET['removeID'])) {
 
 // quick return proccess
 if (isset($_POST['quickReturnID']) AND $_POST['quickReturnID']) {
-    $_POST['quickReturnID'] = $dbs->escape_string($_POST['quickReturnID']);
-    // get loan data
-    $loan_info_q = $dbs->query("SELECT l.*,m.member_id,m.member_name,b.title, b.classification, mt.member_type_name FROM loan AS l
+    utility::loadSettings($dbs);
+    // One token for this scanner session. No rotation between consecutive scans.
+    if (!$sysconf['quick_return'] || !utility::havePrivilege('circulation','r') ||
+        !utility::havePrivilege('circulation','w') || !is_string($_POST['quickReturnID']) ||
+        !is_string($_POST['ysQuickToken'] ?? null) || empty($_SESSION['ysQuickToken']) ||
+        !hash_equals($_SESSION['ysQuickToken'], $_POST['ysQuickToken'])) {
+        exit('<div role="alert" class="errorBox">Akses ditolak. Buka ulang Pengembalian Kilat.</div>');
+    }
+    $escapeReturn = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $quickDb = \SLiMS\DB::getInstance();
+    $loanInfo = $quickDb->prepare("SELECT l.*,m.member_id,m.member_name,b.title,b.classification,mt.member_type_name FROM loan AS l
         LEFT JOIN item AS i ON i.item_code=l.item_code
         LEFT JOIN biblio AS b ON i.biblio_id=b.biblio_id
         LEFT JOIN member AS m ON l.member_id=m.member_id
         LEFT JOIN mst_member_type AS mt ON m.member_type_id=mt.member_type_id
-        WHERE l.item_code='".$_POST['quickReturnID']."' AND is_lent=1 AND is_return=0");
-    if ($loan_info_q->num_rows < 1) {
-        echo '<div class="errorBox">'.__('This is item already returned or not exists in loan database').'</div>';
+        WHERE l.item_code=? AND l.is_lent=1 AND l.is_return=0 LIMIT 1");
+    $loanInfo->execute([trim($_POST['quickReturnID'])]);
+    $loan_d = $loanInfo->fetch(\PDO::FETCH_ASSOC);
+    if (!$loan_d) {
+        echo '<div role="status" class="errorBox">Kode tidak ditemukan atau buku sudah kembali. Periksa kode eksemplar.</div>';
     } else {
         $return_date = date('Y-m-d');
-        // get data
-        $loan_d = $loan_info_q->fetch_assoc();
+        $notices = '';
         // create circulation object
-        $circulation = new circulation($dbs, $loan_d['member_id']);
+        $circulation = new circulation($dbs, $dbs->real_escape_string($loan_d['member_id']));
 
         /* modified by Indra Sutriadi */
         $circulation->ignore_holidays_fine_calc = $sysconf['ignore_holidays_fine_calc'];
@@ -295,28 +322,37 @@ if (isset($_POST['quickReturnID']) AND $_POST['quickReturnID']) {
         $circulation->holiday_date = $_SESSION['holiday_date'];
         /* end of modification */
 
-        // check for overdue
-        $overdue = $circulation->countOverdueValue($loan_d['loan_id'], $return_date);
-        // check overdue
-        if ($overdue) {
-            $msg = str_replace('{overdueDays}', $overdue['days'],__('OVERDUED for {overdueDays} days(s) with fines value of')); //mfc
-            $loan_d['title'] .= '<div style="color: red; font-weight: bold;">'.$msg.$overdue['value'].'</div>';
+        $return_status = $circulation->returnItem($loan_d['loan_id'], true);
+        if ($return_status === false) {
+            exit('<div role="alert" class="errorBox">'.$escapeReturn($circulation->error).'</div>');
         }
-        // return item
-        $return_status = $circulation->returnItem($loan_d['loan_id']);
+        $overdue = $circulation->dendaKembali;
+        if ($overdue) {
+            $msg = is_numeric($overdue['days']) ? 'Terlambat '.(int)$overdue['days'].' hari.' : 'Dalam masa tenggang.';
+            if ($overdue['value'] > 0) {
+                $msg .= ' Denda Rp'.number_format($overdue['value'], 0, ',', '.').'.';
+            } elseif (is_numeric($overdue['days'])) {
+                $msg .= ' Periksa kebijakan sekolah sebelum mencatat pengganti di Denda dan barang.';
+            }
+            $notices .= '<div class="ys-warn">'.$escapeReturn($msg).'</div>';
+        }
+        $proof = $quickDb->prepare("SELECT return_date FROM loan WHERE loan_id=? AND is_return=1");
+        $proof->execute([(int)$loan_d['loan_id']]);
+        $return_date = $proof->fetchColumn();
+        if (!$return_date) {
+            exit('<div class="errorBox" role="alert">Pengembalian belum tercatat. Periksa kembali pinjaman anggota.</div>');
+        }
         if ($return_status === ITEM_RESERVED) {
-            // get reservation data
-            $reserve_q = $dbs->query('SELECT r.member_id, m.member_name
-                FROM reserve AS r
+            $reserve = $quickDb->prepare('SELECT r.member_id, m.member_name FROM reserve AS r
                 LEFT JOIN member AS m ON r.member_id=m.member_id
-                WHERE item_code=\''.$loan_d['item_code'].'\' ORDER BY reserve_date ASC LIMIT 1');
-            $reserve_d = $reserve_q->fetch_row();
-            $member = $reserve_d[1].' ('.$reserve_d[0].')';
-            $reserve_msg = str_replace(array('{itemCode}', '{member}'), array($loan_d['item_code'], $member), __('Item {itemCode} is being reserved by member {member}')); //mfc
-            $loan_d['title'] .= '<div>'.$reserve_msg.'</div>';
+                WHERE item_code=? ORDER BY reserve_date ASC LIMIT 1');
+            $reserve->execute([$loan_d['item_code']]);
+            if ($reserved = $reserve->fetch(\PDO::FETCH_NUM)) {
+                $notices .= '<div class="ys-warn">Buku dipesan oleh '.$escapeReturn($reserved[1].' ('.$reserved[0].')').'</div>';
+            }
         }
         // write log
-        writeLog('member', $loan_d['member_id'], 'circulation', $dbs->escape_string($_SESSION['realname']).' return item ('.$_POST['quickReturnID'].') with title ('.$loan_d['title'].') with Quick Return method', 'Quick Loan', 'Returned');
+        writeLog('member', $loan_d['member_id'], 'circulation', $dbs->escape_string($_SESSION['realname']).' return item ('.$dbs->escape_string($loan_d['item_code']).') with title ('.$dbs->escape_string($loan_d['title']).') with Quick Return method', 'Quick Loan', 'Returned');
         # Support for circulation_after_successful_transaction hook in 
         # quick return (circulation)
         $return_data = array();
@@ -328,35 +364,24 @@ if (isset($_POST['quickReturnID']) AND $_POST['quickReturnID']) {
         $return_data['return'][0] = $loan_d;
         $return_data['return'][0]['itemCode'] = $_POST['quickReturnID'];
         $return_data['return'][0]['title'] = $loan_d['title'];
-        $return_data['return'][0]['returnDate'] = date("Y-m-d");
+        $return_data['return'][0]['returnDate'] = $return_date;
+        $return_data['return'][0]['return_date'] = $return_date;
         $return_data['return'][0]['overdues'] = $overdue;
         $return_data['return'][0]['loan_id'] = $loan_d['loan_id'];
         $return_data['return'][0]['is_return'] = (INT)$loan_d['is_return'] + 1;
         Plugins::getInstance()->execute(Plugins::CIRCULATION_AFTER_SUCCESSFUL_TRANSACTION, array ('data' => $return_data));
-        // show loan information
-        include SIMBIO.'simbio_GUI/table/simbio_table.inc.php';
-        // create table object
-        $table = new simbio_table();
-        $table->table_attr = 'class="border" style="width: 100%; margin-bottom: 5px;" cellpadding="5" cellspacing="0"';
-        // append data to table row
-        $table->appendTableRow(array(str_replace(array('{itemCode}', '{returnDate}'), array($_POST['quickReturnID'], $return_date), __('Item {itemCode} successfully returned on&nbsp;{returnDate}')))); //mfc
-        $table->appendTableRow(array(__('Title'), $loan_d['title']));
-        $table->appendTableRow(array(__('Member Name'), $loan_d['member_name'], __('Member ID'), $loan_d['member_id']));
-        $table->appendTableRow(array(__('Loan Date'), $loan_d['loan_date'], __('Due Date'), $loan_d['due_date']));
-        // set the cell attributes
-        $table->setCellAttr(1, 0, 'class="dataListHeader" style="color: #fff; font-weight: bold;" colspan="4"');
-        $table->setCellAttr(2, 0, 'class="alterCell"');
-        $table->setCellAttr(2, 1, 'class="alterCell2" colspan="3"');
-        $table->setCellAttr(3, 0, 'class="alterCell" width="15%"');
-        $table->setCellAttr(3, 1, 'class="alterCell2" width="35%"');
-        $table->setCellAttr(3, 2, 'class="alterCell" width="15%"');
-        $table->setCellAttr(3, 3, 'class="alterCell2" width="35%"');
-        $table->setCellAttr(4, 0, 'class="alterCell" width="15%"');
-        $table->setCellAttr(4, 1, 'class="alterCell2" width="35%"');
-        $table->setCellAttr(4, 2, 'class="alterCell" width="15%"');
-        $table->setCellAttr(4, 3, 'class="alterCell2" width="35%"');
-        // print out the table
-        echo $table->printTable();
+        $fields = [
+            'Judul' => $loan_d['title'], 'Kode eksemplar' => $loan_d['item_code'],
+            'Nama anggota' => $loan_d['member_name'], 'ID anggota' => $loan_d['member_id'],
+            'Tanggal pinjam' => $loan_d['loan_date'], 'Jatuh Tempo' => $loan_d['due_date'],
+            'Dikembalikan pada' => $return_date
+        ];
+        echo '<section class="ys-proof"><h3 role="status" class="ys-ok">Eksemplar '.$escapeReturn($loan_d['item_code']).' berhasil dikembalikan.</h3>';
+        echo $notices . '<dl>';
+        foreach ($fields as $label => $value) {
+            echo '<dt>'.$escapeReturn($label).'</dt><dd>'.$escapeReturn($value).'</dd>';
+        }
+        echo '</dl></section>';
     }
     exit();
 }
@@ -449,7 +474,9 @@ if (isset($_POST['removeFines'])) {
     foreach ($_POST['removeFines'] as $fines_id) {
         $fines_id = intval($fines_id);
         // change loan data
-        $dbs->query("DELETE FROM fines WHERE fines_id=$fines_id");
+        if (!utility::havePrivilege('circulation','w') || (int)$_SESSION['uid']!==1) exit;
+        $dbs->execute_query("DELETE FROM fines WHERE fines_id=? AND member_id=? AND COALESCE(description,'') NOT LIKE 'YSPP | %'",
+            [$fines_id, $_SESSION['memberID']]);
     }
     toastr(__('Fines data removed'))->success();
     echo '<script type="text/javascript">';
@@ -465,6 +492,7 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
     if (isset($_SESSION['memberID'])) {
         $memberID = trim($_SESSION['memberID']);
     } else {
+        unset($_SESSION['ys_override'], $_SESSION['ys_transaksi']);
         // new transaction proccess
         // clear previous sessions
         $_SESSION['temp_loan'] = array();
@@ -476,16 +504,16 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
         // write log
         writeLog('member', $memberID, 'circulation', $dbs->escape_string($_SESSION['realname']).' start transaction with member ('.$memberID.')', 'Loan', 'Started');
     }
-    $member = new member($dbs, $memberID);
+    $member = new member($dbs, $dbs->real_escape_string($memberID));
     if (!$member->valid()) {
-        echo '<div class="errorBox">'.__('Member ID').' '.$memberID.' '.__(' not valid (unregistered in database)').'</div>'; //mfc
+        echo '<div class="errorBox">'.__('Member ID').' '.htmlspecialchars($memberID, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').' '.__(' not valid (unregistered in database)').'</div>'; //mfc
     } else {
         // get member information
         $member_type_d = $member->getMemberTypeProp();
         // member type ID
         $_SESSION['memberTypeID'] = $dbs->escape_string($member->member_type_id);
         // save member ID to the sessions
-        $_SESSION['memberID'] = $dbs->escape_string($member->member_id);
+        $_SESSION['memberID'] = $member->member_id;
         // create renewed/reborrow session array
         $_SESSION['reborrowed'] = array();
         // check membership expire
@@ -512,7 +540,7 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
 
         $expire_msg = '';
         if ($_SESSION['is_expire']) {
-            $expire_msg = '<span class="error">('.__('Membership Already Expired').')</span>';
+            $expire_msg = '<span class="ys-warn">('.__('Membership Already Expired').')</span>';
         }
 
         $svg_cloud_up = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="16" height="16" class="1">
@@ -526,7 +554,10 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
         $html .= '<div class="per_title">';
         $html .= '<h2>'.__('Circulation').'</h2>';
         $html .= '</div>';
-        $html .= '<div class="alert alert-warning mb-0">'.__('<strong>Remember</strong> to click <strong>Finish Transaction</strong> once all loans/returns are complete. Unsaved data will not be saved if the session ends.').'</div>';
+        $pendingLoans = count($_SESSION['temp_loan'] ?? []);
+        $html .= '<div class="alert alert-warning mb-0 ys-reminder">'
+            . '<strong role="status" aria-live="polite" aria-atomic="true">Peminjaman belum disimpan: <span id="ys-pending">' . $pendingLoans . '</span></strong>'
+            . '<div>Pilih <strong>Simpan transaksi</strong> sebelum berpindah anggota. Pinjaman yang belum disimpan akan hilang saat sesi berakhir.</div></div>';
 
         $html .= '<table width="100%" class="s-member__account" cellpadding="5" cellspacing="0">'."\n";
 
@@ -534,9 +565,9 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
         $html .= '<tr>'."\n";
         $html .= '<td colspan="5">';
         $html .= '<form id="finishForm" method="post" target="' . (isDev() ? 'submitExec' : 'blindSubmit') . '" action="'.MWB.'circulation/circulation_action.php">'
-               . '<input type="hidden" name="finish" value="true" />'
-               . '<button type="button" class="btn btn-danger" style="display:inline-flex; align-items:center; gap:.5rem; padding:.5rem .75rem;" id="circFinish" accesskey="T" onclick="confSubmit(\'finishForm\', \''.__('Are you sure want to finish current transaction?').'\', '.config('enable_chbox_confirm', '1').')">'. $svg_cloud_up . __('Finish Transaction').' (Esc)</button>'
-               . '<a class="btn btn-secondary ml-2" style="display:inline-flex; align-items:center; gap:.5rem; padding:.5rem .75rem;" href="'.MWB.'/membership/index.php?itemID='.$member->member_id.'&amp;detail=true" postdata="itemID='.$member->member_id.'&amp;detail=true" title="Edit">'. $svg_person . __('Member Detail').'</a>'
+               . TransaksiYspp::token().'<input type="hidden" name="finish" value="true" />'
+               . '<button type="button" class="btn btn-primary" style="display:inline-flex; align-items:center; gap:.5rem; padding:.5rem .75rem;" id="circFinish" accesskey="T" onclick="confSubmit(\'finishForm\', \''.'Simpan transaksi dan akhiri layanan untuk anggota ini?'.'\', '.config('enable_chbox_confirm', '1').')">'. $svg_cloud_up . 'Simpan transaksi (Esc)</button>'
+               . '<a class="btn btn-secondary ml-2" style="display:inline-flex; align-items:center; gap:.5rem; padding:.5rem .75rem;" href="'.MWB.'/membership/index.php?itemID='.rawurlencode((string)$member->member_id).'&amp;detail=true" postdata="itemID='.rawurlencode((string)$member->member_id).'&amp;detail=true" title="Edit">'. $svg_person . __('Member Detail').'</a>'
                . '</form>';
         $html .= '</td>';
         $html .= '</tr>'."\n";
@@ -544,9 +575,9 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
         // basic member row (name / id)
         $html .= '<tr>'."\n";
         $html .= '<td class="alterCell" width="15%"><strong>'.__('Member Name').'</strong></td>'
-               . '<td class="alterCell2" width="30%">'.$member->member_name.'</td>';
+               . '<td class="alterCell2" width="30%">'.htmlspecialchars((string)$member->member_name, ENT_QUOTES, 'UTF-8').'</td>';
         $html .= '<td class="alterCell" width="15%"><strong>'.__('Member ID').'</strong></td>'
-               . '<td class="alterCell2" width="30%">'.$member->member_id.'</td>';
+               . '<td class="alterCell2" width="30%">'.htmlspecialchars((string)$member->member_id, ENT_QUOTES, 'UTF-8').'</td>';
 
         // keep image markup here to preserve original placement (outside table cells)
         if ($memberImageHtml) {
@@ -558,17 +589,17 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
         // email / type row
         $html .= '<tr>'."\n";
         $html .= '<td class="alterCell" width="15%"><strong>'.__('Member Email').'</strong></td>'
-               . '<td class="alterCell2" width="30%">'.$member->member_email.'</td>';
+               . '<td class="alterCell2" width="30%">'.htmlspecialchars((string)$member->member_email, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</td>';
         $html .= '<td class="alterCell" width="15%"><strong>'.__('Member Type').'</strong></td>'
-               . '<td class="alterCell2" width="30%">'.$member->member_type_name.'</td>';
+               . '<td class="alterCell2" width="30%">'.htmlspecialchars((string)$member->member_type_name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</td>';
         $html .= '</tr>'."\n";
 
         // register / expiry row
         $html .= '<tr>'."\n";
         $html .= '<td class="alterCell" width="15%"><strong>'.__('Register Date').'</strong></td>'
-               . '<td class="alterCell2" width="30%">'.$member->register_date.'</td>';
+               . '<td class="alterCell2" width="30%">'.htmlspecialchars((string)$member->register_date, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</td>';
         $html .= '<td class="alterCell" width="15%"><strong>'.__('Expiry Date').'</strong></td>'
-               . '<td class="alterCell2" width="30%">'.$member->expire_date.' '.$expire_msg.'</td>';
+               . '<td class="alterCell2" width="30%">'.htmlspecialchars((string)$member->expire_date, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').' '.$expire_msg.'</td>';
         $html .= '</tr>'."\n";
 
         // notes / pending row (only if needed)
@@ -577,10 +608,10 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
             $html .= '<td class="alterCell" width="15%"><strong>'.__('Notes').'</strong></td>'
                . '<td class="alterCell2" colspan="4">';
             if (!empty($member->member_notes)) {
-            $html .= '<div class="member_notes">'.$member->member_notes.'</div>';
+            $html .= '<div class="member_notes">'.htmlspecialchars((string)$member->member_notes, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</div>';
             }
             if ($_SESSION['is_pending']) {
-            $html .= '<div class="error">('.__('Membership currently in pending state, loan transaction is locked.').')</div>';
+            $html .= '<div class="ys-warn">('.__('Membership currently in pending state, loan transaction is locked.').')</div>';
             }
             $html .= '</td>';
             $html .= '</tr>'."\n";
@@ -592,14 +623,13 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
         echo $html;
         // tab and iframe
 
-        $fines_alert = FALSE;
-        $total_unpaid_fines = 0;
-        $_unpaid_fines = $dbs->query('SELECT 1 FROM fines WHERE member_id=\''.$dbs->escape_string($_SESSION['memberID']).'\' AND debet > credit LIMIT 1');
-        if($_unpaid_fines->fetch_row()) {
-            $fines_alert = TRUE;
-        }
-
-        $count_q = $dbs->query("SELECT COUNT(loan_id) FROM loan WHERE is_return = 0 AND is_lent = 1 AND member_id = '".$dbs->escape_string($_SESSION['memberID'])."'");
+        // Samakan peringatan di tab dengan pemeriksaan surat bebas pustaka.
+        $kewajiban = $dbs->execute_query("SELECT
+            COALESCE(SUM(COALESCE(debet,0)-COALESCE(credit,0)),0) saldo,
+            COALESCE(SUM(description LIKE 'YSPP | Menunggu | %'),0) barang
+            FROM fines WHERE member_id=?", [$_SESSION['memberID']])->fetch_assoc();
+        $fines_alert = $kewajiban['saldo'] > 0 || $kewajiban['barang'] > 0;
+        $count_q = $dbs->execute_query("SELECT COUNT(loan_id) FROM loan WHERE is_return=0 AND is_lent=1 AND member_id=?", [$_SESSION['memberID']]);
         $count_d = $count_q->fetch_row();
         if ($count_d[0] > 0) {
           $active_loan = '';
@@ -619,13 +649,13 @@ if (isset($_POST['memberID']) OR isset($_SESSION['memberID'])) {
           echo '<a class="nav-item nav-link notAJAX" id="circReserve" href="'.MWB.'circulation/reserve_list.php" target="listsFrame">'.__('Reserve').' (F4)</a>';
         }
         if ($fines_alert) {
-            echo '<a class="nav-item nav-link notAJAX" id="circFine" href="'.MWB.'circulation/fines_list.php" target="listsFrame"><strong class="text-danger">'.__('Fines').' (F9)</strong></a>';
+            echo '<a class="nav-item nav-link notAJAX" id="circFine" href="'.MWB.'circulation/fines_list.php" target="listsFrame"><strong class="ys-warn">'.'Denda dan barang (F9)</strong></a>';
         } else {
-            echo '<a class="nav-item nav-link notAJAX" id="circFine" href="'.MWB.'circulation/fines_list.php" target="listsFrame">'.__('Fines').' (F9)</a>';            
+            echo '<a class="nav-item nav-link notAJAX" id="circFine" href="'.MWB.'circulation/fines_list.php" target="listsFrame">'.'Denda dan barang (F9)</a>';            
         }
         echo '<a class="nav-item nav-link notAJAX" id="circHistory" href="'.MWB.'circulation/member_loan_hist.php" target="listsFrame">'.__('Loan History').' (F10)</a>'."\n";
         echo '</div>';
-        echo '<iframe src="'.$iframe_src.'" id="listsFrame" name="listsFrame" class="s-iframe expandable"></iframe>'."\n";
+        echo '<iframe src="'.$iframe_src.'" id="listsFrame" title="Rincian transaksi" name="listsFrame" class="s-iframe expandable"></iframe>'."\n";
     }
 
     // Include Barcode Scanner

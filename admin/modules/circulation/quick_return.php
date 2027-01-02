@@ -86,7 +86,8 @@ echo $barcode;
     </div>
     <div class="sub_section">
       <form action="<?php echo MWB; ?>circulation/ajax_action.php" target="circAction" method="post" class="form-inline notAJAX">
-        <?php echo __('Item ID'); ?>
+        <label for="quickReturnID">ID eksemplar</label>
+        <?= \Volnix\CSRF\CSRF::getHiddenInputString('ysQuickToken') ?>
         <input type="text" name="quickReturnID" id="quickReturnID" size="30" class="form-control col-3" />
         <input type="submit" value="<?php echo __('Return'); ?>" id="quickReturnProcess" class="s-btn btn btn-default" />
         <?php if($sysconf['barcode_reader']) : ?>

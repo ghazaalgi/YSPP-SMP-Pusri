@@ -30,3 +30,8 @@ docker compose up -d --build
 ```
 
 Setting docker default can be change on docker-compose.yml
+
+### Constributor
+- Muhammad Rofiuddin [Github @bjorwi69](https://github.com/bjorwi69).
+- Muhammad Wildan Aziz [Github @hamada8mada](https://github.com/hamada8mada).
+- Muhammad Ghaza Algifahri [Github @ghazaalgi](https://github.com/ghazaalgi).

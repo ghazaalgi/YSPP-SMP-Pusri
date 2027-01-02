@@ -331,21 +331,18 @@ class DefaultEngine extends Contract
 
                 case 'notes':
                     $query = isset($query['is_phrase']) ? '"' . $query . '"' : $query;
-                    $this->execute[] = "'" . $query . "' in boolean mode";
+                    $this->execute[] = $query;
                     if ($bool === '-') {
                         $sql_criteria .= " not (match (b.notes) against (?))";
                     } else {
-                        $sql_criteria .= " (match (b.notes) against ('" . $query . "' in boolean mode))";
+                        $sql_criteria .= " (match (b.notes) against (? in boolean mode))";
                     }
                     break;
 
                 case 'availability':
-                    $sql_criteria .= ' i.item_id is not null ';
-
-                    $sub_query = "select distinct item.biblio_id from item 
-                                    left join loan on item.item_code = loan.item_code 
-                                    where loan.is_return = 0";
-                    $sql_criteria .= ' and b.biblio_id not in('.$sub_query.')';
+                    $sql_criteria .= ' i.item_id IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM mst_item_status s WHERE s.item_status_id=i.item_status_id AND s.no_loan=1)
+                        AND NOT EXISTS (SELECT 1 FROM loan l WHERE l.item_code=i.item_code AND l.is_lent=1 AND l.is_return=0) ';
                     break;
 
                 case 'attachment':

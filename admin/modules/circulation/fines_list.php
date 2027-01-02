@@ -54,16 +54,26 @@ if (!$can_read) {
 }
 
 // page title
-$page_title = 'Member Loan List';
+$page_title = 'Denda dan barang';
 
 // start the output buffering
 ob_start();
 /* RECORD OPERATION */
 if (isset($_POST['saveData'])) {
+    if (!$can_write || !simbio_form_maker::isTokenValid()) {
+        exit('<p role="alert">Formulir kedaluwarsa atau akses ditolak.</p>');
+    }
+    if (isset($_POST['updateRecordID']) && !$dbs->execute_query(
+        "SELECT 1 FROM fines WHERE fines_id=? AND member_id=? AND COALESCE(description,'') NOT LIKE 'YSPP | %'",
+        [(int)$_POST['updateRecordID'], $_SESSION['memberID']])->num_rows) {
+        exit('<p role="alert">Data denda tidak dapat diubah.</p>');
+    }
     $debet = preg_replace('@[.,\-a-z ]@i', '', $_POST['debet']);
     $credit = preg_replace('@[.,\-a-z ]@i', '', $_POST['credit']);
     // check form validity
-    if (empty($_POST['finesDesc']) OR empty($debet)) {
+    if (stripos(trim(strip_tags($_POST['finesDesc'] ?? '')), 'YSPP |') === 0) {
+        toastr('Gunakan bagian barang dan buku pengganti.')->error();
+    } else if (empty($_POST['finesDesc']) OR empty($debet)) {
         toastr(__('Fines Description and Debet value can\'t be empty'))->error();
     } else if ($credit > $debet) {
         toastr(''.__('Value of Credit can not be higher that Debet Value').'')->error();
@@ -115,7 +125,8 @@ if (isset($_POST['saveData'])) {
     // loop array
     foreach ($_POST['itemID'] as $itemID) {
         $itemID = (integer)$itemID;
-        if (!$sql_op->delete('fines', 'fines_id='.$itemID)) {
+        if (!$dbs->execute_query("DELETE FROM fines WHERE fines_id=? AND member_id=? AND COALESCE(description,'') NOT LIKE 'YSPP | %'",
+            [$itemID, $_SESSION['memberID']]) || $dbs->affected_rows!==1) {
             $error_num++;
         }
     }
@@ -129,11 +140,14 @@ if (isset($_POST['saveData'])) {
 }
 /* RECORD OPERATION END */
 
+if (!isset($_GET['action']) && !isset($_GET['detail'])) {
+    require SB.'plugins/yspp_layanan/barang.php';
+}
 /* header */
 ?>
 <div class="sub_section">
-<div class="btn-group">
-    <a href="fines_list.php?action=detail" class="btn btn-danger"><?php echo __('Add New Fines'); ?></a>
+<div class="ys-fine-nav">
+    <a href="fines_list.php?action=detail" class="btn btn-primary"><?php echo __('Add New Fines'); ?></a>
     <a href="fines_list.php" class="btn btn-default"><?php echo __('Fines List'); ?></a>
     <a href="fines_list.php?balance=true" class="btn btn-default"><?php echo __('View Balanced Overdue'); ?></a>
 </div>
@@ -143,12 +157,13 @@ if (isset($_POST['saveData'])) {
 /* main content */
 if ((isset($_GET['detail']) && isset($_GET['itemID'])) || (isset($_GET['action']) && $_GET['action'] == 'detail')) {
     /* RECORD FORM */
-    $itemID = (integer)isset($_GET['itemID'])?$_GET['itemID']:0;
-    $rec_q = $dbs->query('SELECT * FROM fines WHERE fines_id='.$itemID);
+    $itemID = (int)($_GET['itemID'] ?? 0);
+    $rec_q = $dbs->execute_query("SELECT * FROM fines WHERE fines_id=? AND member_id=? AND COALESCE(description,'') NOT LIKE 'YSPP | %'",
+        [$itemID,$_SESSION['memberID']]);
     $rec_d = $rec_q->fetch_assoc();
 
     // create new instance
-    $form = new simbio_form_table('mainForm', $_SERVER['PHP_SELF'].'?'.$_SERVER['QUERY_STRING'], 'post');
+    $form = new simbio_form_table('mainForm', 'fines_list.php', 'post');
     $form->submit_button_attr = 'name="saveData" value="'.__('Save').'" class="s-btn btn btn-primary"';
 
     // form table attributes
@@ -183,7 +198,7 @@ if ((isset($_GET['detail']) && isset($_GET['itemID'])) || (isset($_GET['action']
 
     // edit mode messagge
     if ($form->edit_mode) {
-        echo '<br><div class="infoBox">'.__('You are going to edit fines data').' : <b>'.$rec_d['description'].'</b></div>'; //mfc
+        echo '<br><div class="infoBox">'.__('You are going to edit fines data').' : <b>'.htmlspecialchars($rec_d['description'],ENT_QUOTES,'UTF-8').'</b></div>'; //mfc
     }
     // print out the form object
     echo $form->printOut();
@@ -200,7 +215,7 @@ if ((isset($_GET['detail']) && isset($_GET['itemID'])) || (isset($_GET['action']
     if ($total_unpaid_fines > 0) {
         $fines_alert = TRUE;
     }
-    echo '<strong class="text-danger col">' . __('Total of unpaid fines') . ': '.currency($total_unpaid_fines).'</strong>';
+    echo '<strong class="ys-warn col">' . __('Total of unpaid fines') . ': '.currency($total_unpaid_fines).'</strong>';
 
     /* FINES LIST */
     $memberID = trim($_SESSION['memberID']);
@@ -217,6 +232,7 @@ if ((isset($_GET['detail']) && isset($_GET['itemID'])) || (isset($_GET['action']
     $datagrid->setSQLorder("f.fines_date DESC");
 
     $criteria = 'f.member_id=\''.$dbs->escape_string($memberID).'\' ';
+    $criteria .= " AND COALESCE(f.description,'') NOT LIKE 'YSPP | %' ";
     // view balanced overdue
     if (isset($_GET['balance'])) {
         $criteria .= ' AND (f.debet=f.credit) ';
@@ -260,7 +276,7 @@ if ((isset($_GET['detail']) && isset($_GET['itemID'])) || (isset($_GET['action']
     $datagrid_result = $datagrid->createDataGrid($dbs, $table_spec, 20, true);
     if (isset($_GET['keywords']) AND $_GET['keywords']) {
         $msg = str_replace('{result->num_rows}', $datagrid->num_rows, __('Found <strong>{result->num_rows}</strong> from your keywords')); //mfc
-        echo '<div class="infoBox">'.$msg.' : "'.$_GET['keywords'].'"</div>';
+        echo '<div class="infoBox">'.$msg.' : "'.htmlspecialchars($_GET['keywords'],ENT_QUOTES,'UTF-8').'"</div>';
     }
 
     echo $datagrid_result;

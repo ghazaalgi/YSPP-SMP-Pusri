@@ -188,8 +188,9 @@ class FuzzySearchEngine extends Contract
     function getAllDocuments()
     {
         // Use configured fallback engine
-        $engineClass = $this->fallbackEngine;
+        $engineClass = $this->filter->isEmpty() ? $this->fallbackEngine : DefaultEngine::class;
         $defaultEngine = new $engineClass();
+        $defaultEngine->setLimit($this->limit);
         $defaultEngine->setCriteria($this->criteria);
         $defaultEngine->setFilter($this->filter);
 
@@ -198,9 +199,9 @@ class FuzzySearchEngine extends Contract
 
         $db = DB::getInstance();
         $count = $db->prepare($sql['count']);
-        $count->execute($this->execute);
+        $count->execute($defaultEngine->execute);
         $query = $db->prepare($sql['query']);
-        $query->execute($this->execute);
+        $query->execute($defaultEngine->execute);
 
         // get results
         $this->num_rows = ($count->fetch(\PDO::FETCH_NUM))[0] ?? 0;
@@ -504,6 +505,35 @@ class FuzzySearchEngine extends Contract
             return;
         }
 
+        // Saring kandidat sebelum menghitung halaman. Gunakan pengikat parameter
+        // DefaultEngine dan pertahankan skor kecocokan bila urutan tetap relevansi.
+        if (!$this->filter->isEmpty()) {
+            $engine = new DefaultEngine();
+            $criteria = new Criteria();
+            foreach (['years','availability','attachment','colltype','gmd','location','lang'] as $field) {
+                $value = $this->filter->$field;
+                if ($value !== null && $value !== '') $criteria->and($field, $value);
+            }
+            $clause = $engine->buildCriteria($criteria);
+            $order = match ($this->filter->sort) {
+                'title-asc' => 'b.title ASC', 'title-desc' => 'b.title DESC',
+                'publish-year-newest' => 'b.publish_year DESC', 'publish-year-oldest' => 'b.publish_year ASC',
+                'recently-added' => 'b.input_date DESC', 'last-update' => 'b.last_update DESC',
+                'most-loaned' => '(SELECT COUNT(*) FROM loan l JOIN item t ON t.item_code=l.item_code WHERE t.biblio_id=b.biblio_id) DESC',
+                default => ''
+            };
+            $ids = array_keys($documentScores);
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $sql = "SELECT b.biblio_id FROM biblio b LEFT JOIN item i ON i.biblio_id=b.biblio_id
+                    WHERE b.opac_hide=0 AND b.biblio_id IN ($in)"
+                . ($clause === '' ? '' : " AND ($clause)") . " GROUP BY b.biblio_id"
+                . ($order === '' ? '' : " ORDER BY $order, b.biblio_id");
+            $query = DB::getInstance()->prepare($sql);
+            $query->execute(array_merge($ids, $engine->execute));
+            $filtered = array_flip($query->fetchAll(PDO::FETCH_COLUMN));
+            $scores = array_intersect_key($documentScores, $filtered);
+            $documentScores = $order === '' ? $scores : array_replace($filtered, $scores);
+        }
         $this->num_rows = count($documentScores);
 
         // Apply pagination

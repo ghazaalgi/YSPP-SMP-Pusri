@@ -2,3 +2,15 @@
 .gitignore
 docker-compose.yml
 Dockerfile
+.env
+.git
+config/database.php
+config/env.php
+LAPORAN.md
+RENCANA.md
+
+.env.*
+files/backup/backup*
+yspp-????-??-??.zip
+bukti-sekolah/
+PANDUAN-UJI.md

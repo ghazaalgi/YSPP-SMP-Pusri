@@ -33,9 +33,13 @@ do_checkIP('smc-circulation');
 
 // quick return
 if (isset($_POST['quickReturnID'])) {
-    $_POST['quickReturnID'] = $dbs->escape_string(trim($_POST['quickReturnID']));
+    $quickData = http_build_query([
+        'quickReturnID' => is_string($_POST['quickReturnID']) ? trim($_POST['quickReturnID']) : '',
+        'ysQuickToken' => is_string($_POST['ysQuickToken'] ?? null) ? $_POST['ysQuickToken'] : ''
+    ]);
     echo '<script type="text/javascript">'."\n";
-    echo 'parent.$(\'#circulationLayer\').simbioAJAX(\''.MWB.'circulation/circulation_action.php\', {method: \'post\', addData: \'quickReturnID='.trim($_POST['quickReturnID']).'\'});'."\n";
+    echo 'parent.$("#circulationLayer").simbioAJAX(' . json_encode(MWB.'circulation/circulation_action.php')
+        . ', {method:"post", addData:' . json_encode($quickData, JSON_HEX_TAG) . '});'."\n";
     echo 'parent.$(\'#quickReturnID\').val(\'\');'."\n";
     echo 'parent.$(\'#quickReturnID\').focus();'."\n";
     echo '</script>';

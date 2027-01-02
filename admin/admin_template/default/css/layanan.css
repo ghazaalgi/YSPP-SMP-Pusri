@@ -1,0 +1,128 @@
+/* Berlaku pada tema admin default dan bingkai formulirnya. */
+#mainContent,#pageContent {background:var(--ys-latar);color:var(--ys-teks)}
+body .infoBox,body .errorBox {font:14px/20px var(--ys-font)}
+body #mainContent .per_title h2 {margin:0 0 12px;height:auto}
+body #mainContent .form-control:focus {color:var(--ys-teks)}
+body .menuBox .per_title {height:auto}
+#ys-menu,#ys-close,#ys-mask {display:none}
+.ys-scroll {max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+.ys-scroll table {margin-bottom:0}
+#mainMenu {max-width:calc(100% - 226px)}
+#mainMenu a {font-family:var(--ys-font)}
+#mainMenu a.menuCurrent {color:var(--ys-aksi)}
+@media screen and (max-width:959px) {
+  #header {display:flex;align-items:center;position:relative;inset:auto;gap:8px;padding:8px;background:white;z-index:5}
+  #ys-menu,#ys-close {display:block;min-height:48px}
+  #ys-close {margin:12px;background:white;color:var(--ys-aksi);border:0;border-radius:8px;padding:8px 12px;font-weight:bold}
+  #mainMenu {flex:1;min-width:0;max-width:none;left:auto;position:static;overflow:auto;white-space:nowrap}
+  #menuList {display:flex;line-height:24px;gap:4px}
+  #mainMenu a {display:block;min-height:48px;padding:12px;font-size:14px}
+  #mainMenu a.menuCurrent {background:var(--ys-info-bg);border-radius:8px}
+  #mainMenu a:after {display:none}
+  #sidepan {display:none;inset:0 auto 0 0;width:min(225px,90vw);overflow-y:auto;z-index:1040;overscroll-behavior:contain}
+  .ys-open #sidepan {display:block}
+  .ys-open #ys-mask {display:block;position:fixed;inset:0;background:#142b4599;z-index:1035}
+  body.ys-open {overflow:hidden}
+  #sidepan .subMenuItem {display:flex;align-items:center;min-height:48px;line-height:20px;font-size:14px}
+  #sidepan .s-user {position:relative;top:auto}
+  #sidepan .subMenuItem:focus-visible {outline-color:white!important;outline-offset:-4px}
+  #mainContent,#pageContent {margin:0;top:auto;min-width:0;width:100%;max-width:100%;padding:12px;overflow:visible;overflow-wrap:anywhere}
+  #mainContent .menuBox,#mainContent .menuBoxInner,#mainContent .sub_section {width:100%;float:none;position:static;padding:8px;margin:0;min-width:0}
+  #mainContent .menuBoxInner {padding:4px;background-image:none}
+  #mainContent .per_title {padding:0;float:none}
+  .loader,footer {left:0!important;margin-left:0!important;width:100%!important;max-width:100%}
+  footer .row {margin:0}
+  .s-help,.s-close {position:static}
+  .s-member__photo {position:static}
+  .form-inline,.sub_section .btn-group,.action_button,.btn-group {position:static!important;display:flex;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%}
+  .sub_section .btn-group {margin:8px 0}
+  .form-inline {align-items:stretch;flex-flow:column}
+  .form-inline label {display:block}
+  #mainForm > table, #mainForm > table > :is(tbody,thead,tfoot), #mainForm > table > tbody > tr:not([style*="display: none"]), #mainForm > table > tbody > tr > td,
+  .s-member__account, .s-member__account > tbody, .s-member__account > tbody > tr, .s-member__account > tbody > tr > td {
+    display:block;box-sizing:border-box;min-width:0;max-width:100%;width:100%!important;text-align:left
+  }
+  #mainForm td {padding:8px!important;overflow-wrap:anywhere}
+  #mainForm td:first-child {font-weight:600}
+  #mainForm :is(input,select,textarea,.chzn-container,.chosen-container), .form-inline .form-control, .form-inline .col-3, #mainContent .form-control,
+  #pageContent .form-control {min-width:0!important;max-width:100%!important}
+  #mainForm :is(input[type=text],textarea,select,.chzn-container,.chosen-container),.form-inline .form-control,#startCirc #memberID,#quickReturnID,#loanForm #tempLoanID {width:100%!important;flex:auto}
+  #mainContent .btn,#pageContent .btn,.sub_section .s-btn {white-space:normal;min-height:48px;max-width:100%;margin:0;line-height:24px}
+  .ys-scroll table {min-width:max-content}
+  .ys-scroll td {white-space:normal;max-width:260px;overflow-wrap:anywhere}
+  .ys-scroll .dataListHeader > * {white-space:nowrap}
+  #startCirc .ajaxDDlist {top:80px!important;left:0!important;width:100%!important}
+  #mainContent .s-iframe,#visFrame {max-width:100%;width:100%}
+  #mainContent:has(#visFrame){padding:0}
+  #mainContent:has(#visFrame) .menuBox {padding:12px}
+  #transaction {display:flex;flex-wrap:wrap;height:auto}
+  #transaction a {min-height:44px}
+  #mainContent img,#pageContent img {max-width:100%}
+}
+#sidepan:before {pointer-events:none}
+#sidepan .curModuleLink,#sidepan .subMenuItem:first-child {color:var(--ys-aksi)}
+@media screen and (min-width:960px) {#mainMenu #menuList{display:flex;white-space:nowrap;overflow-x:auto}#mainMenu a{font-family:inherit;padding-inline:12px}}
+@media screen and (max-width:959px) {#ys-close {position:relative;z-index:1}}
+@media screen and (max-width:959px) {
+ #mainForm tr > td:nth-child(2):not(:last-child):not(:has(*)){display:none}
+ .ys-scroll #dataList .media-body{min-width:180px;max-width:225px}
+ .ys-scroll #dataList {width:max-content;min-width:100%}
+ #mainContent .btn-group > .btn {border-radius:8px}
+ .sub_section .btn-default:not([type=submit]),.sub_section .btn-info,.sub_section .btn-secondary {color:var(--ys-aksi)!important;background:#fff!important;border:1px solid var(--ys-aksi)!important}
+ #mainContent .btn-group a {display:flex;align-items:center;justify-content:center}
+}
+.ys-proof {margin:16px auto;max-width:760px;background:#fff;padding:16px;border-radius:12px}
+.ys-proof .ys-ok {font:700 18px/24px var(--ys-font)}
+.ys-proof dl {display:grid;grid-template-columns:2fr 3fr;gap:8px;margin:16px 0 0}
+.ys-proof :is(dt,dd) {margin:0;overflow-wrap:anywhere}
+@media(max-width:440px){.ys-proof dl{display:block}.ys-proof dt{margin-top:12px;color:var(--ys-rinci)}}
+#dataList .dataListHeader th {background:var(--ys-info-bg,#eff6ff);color:#142b45;vertical-align:middle;padding:12px 8px;}
+#dataList .dataListHeader th a {color:#1e40af;}
+
+.ys-reminder {padding:12px 16px;line-height:24px}
+#ys-pending {font-size:20px}
+#finishForm {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#finishForm .btn-secondary {color:var(--ys-aksi);background:white;border:1px solid var(--ys-aksi);min-height:48px}
+#circFinish svg {flex:none}
+#loanForm {gap:8px}
+@media (max-width:959px) {
+  #finishForm .btn {width:100%;margin:0!important;justify-content:center}
+  #listsFrame {min-height:380px}
+  #loanForm label {display:block;text-align:left}
+  .s-member__account td {overflow-wrap:anywhere}
+}
+
+.s-circulation__loan-list .btn-danger {font:600 14px/20px var(--ys-font);padding:8px;min-width:48px}
+#mainContent .table-responsive {max-width:100%;overflow-x:auto}
+#mainContent .form-control:disabled {color:var(--ys-rinci);opacity:1}
+#mainContent .btn-default.cancelButton, #mainContent .btn-secondary {color:var(--ys-aksi);background:white;border:1px solid var(--ys-aksi)}
+
+/* Tindakan di dalam bingkai Sirkulasi. */
+.ys-barang { margin:8px 0 16px;padding:16px;border:1px solid var(--ys-pemisah);border-radius:12px;background:white;overflow-wrap:anywhere }
+.ys-barang article { padding:12px 0;border-top:1px solid var(--ys-pemisah) }
+.ys-barang label { display:block;margin:0 0 12px;font-weight:600 }
+.ys-barang input,.ys-barang select { margin-top:4px;width:100%;max-width:100%;height:48px }
+.ys-barang summary { cursor:pointer;padding:12px 0;color:var(--ys-aksi);font-weight:600;min-height:48px }
+.ys-barang .ys-ok { color:var(--ys-sukses);background:var(--ys-sukses-bg);padding:12px;border-radius:8px }
+.ys-selesai button,.ys-barang button { white-space:normal;min-height:48px;margin-bottom:8px;max-width:100% }
+.ys-fine-nav { display:flex;gap:8px;flex-wrap:wrap }
+.ys-fine-nav a.btn { white-space:normal }
+#ys-kendala { white-space:normal;overflow-wrap:anywhere;color:var(--ys-bahaya);background:var(--ys-bahaya-bg) }
+
+/* Dimensi tampilan terpisah dari resolusi foto asli. */
+#my_container {width:100%!important;max-width:400px;aspect-ratio:4/3;height:auto!important;overflow:hidden;box-sizing:border-box;background:var(--ys-latar)}
+#my_container :is(#my_vid,#my_canvas) {left:0;top:0;width:100%;height:100%;object-fit:cover}
+#my_container #my_frame {height:80%!important;width:40%!important;border:2px solid #fff!important;outline:1px solid var(--ys-garis)}
+#my_container #my_frame[data-ratio="1"] {width:60%!important}
+#my_container #my_frame[data-ratio="3"] {width:45%!important}
+#croppie-processor {left:0;max-width:100%;overflow:hidden}
+#simbioFormRowmemberImage .custom-file-label::after {content:"Pilih"}
+#mainForm .custom-file-label[for="image_file_input"]::after {content:"Pilih"}
+#mainForm :is(#btn_load,#btn_pause,#btn_reset) {min-height:48px}
+#ys-camera-error {margin-top:8px;padding:12px;border-radius:8px;color:var(--ys-bahaya);background:var(--ys-bahaya-bg)}
+@media(max-width:600px) {
+ #batchItemDetail .divRow > div {width:100%!important;flex:0 0 100%!important;max-width:100%!important}
+ #batchItemDetail .divRow {display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px}
+ #batchItemDetail .divRow .form-control {width:100%!important;flex:0 0 100%!important;max-width:100%!important}
+}
+

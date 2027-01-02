@@ -11,6 +11,13 @@ RUN apt-get update \
 
 RUN a2enmod rewrite
 
+ARG PUID=33
+ARG PGID=33
+RUN if [ "$PUID" != "33" ] || [ "$PGID" != "33" ]; then \
+      groupmod -o -g "$PGID" www-data && \
+      usermod -o -u "$PUID" -g "$PGID" www-data; \
+    fi
+
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
 
 WORKDIR /var/www/html
@@ -22,6 +29,7 @@ RUN composer install
 RUN chown -R www-data:www-data /var/www/html/files
 RUN chown -R www-data:www-data /var/www/html/images
 RUN chown -R www-data:www-data /var/www/html/repository
+RUN chown -R www-data:www-data /var/www/html/config
 RUN rm -rf /var/www/html/install
 
 COPY entrypoint.sh /entrypoint.sh
