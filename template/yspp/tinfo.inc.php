@@ -27,8 +27,7 @@ $sysconf['template']['classic_youtube_link'] = 'https://youtube.com';
 $sysconf['template']['classic_instagram_link'] = 'https://instagram.com/slims.sdc';
 $sysconf['template']['visitor_log_voice'] = 1;
 $sysconf['template']['classic_footer_about_us'] = <<<HTML
-<p>As a complete Library Management System, SLiMS (Senayan Library Management System) has many features that will help libraries and librarians to do their job easily 
-and quickly. Follow <a target="_blank" href="https://slims.web.id/web/pages/about/">this link</a> to show some features provided by SLiMS.</p>
+Temukan buku yang ingin kamu baca, cek ketersediaan, dan buka Akun Saya untuk melihat pinjaman. Jika judul belum ada, pilih Usulkan Buku. Sistem perpustakaan ini menggunakan <a href="https://slims.web.id/web/pages/about/" rel="noopener" target="_blank">SLiMS</a>.
 HTML;
 $sysconf['template']['classic_library_disableslide'] = 0;
 

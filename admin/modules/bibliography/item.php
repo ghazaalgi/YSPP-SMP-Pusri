@@ -73,7 +73,10 @@ if (isset($_GET['inPopUp'])) {
 
 /* RECORD OPERATION */
 if (isset($_POST['saveData']) and $can_read and $can_write) {
-    $itemCode = $dbs->escape_string(trim(strip_tags($_POST['itemCode'])));
+    require_once SB.'plugins/yspp_layanan/Validasi.php';
+    if (!simbio_form_maker::isTokenValid()) ValidasiYspp::tolak('Formulir kedaluwarsa. Buka kembali data eksemplar.');
+    ValidasiYspp::eksemplar($dbs, true);
+    $itemCode = trim($_POST['itemCode']);
     if (empty($itemCode)) {
         utility::jsToastr('Item', __('Item Code can\'t be empty!'), 'error');
         exit();
@@ -272,7 +275,7 @@ if (isset($_POST['detail']) or (isset($_GET['action']) and $_GET['action'] == 'd
     }
     /* RECORD FORM */
     // try query
-    $itemID = (int)isset($_POST['itemID']) ? $_POST['itemID'] : 0;
+    $itemID = (int)($_POST['itemID'] ?? 0);
     // if ($itemID < 1) { die("Invalid itemID"); }
     $rec_q = $dbs->query('SELECT item.*, b.biblio_id, b.title, s.supplier_name
         FROM item
@@ -353,21 +356,21 @@ if (isset($_POST['detail']) or (isset($_GET['action']) and $_GET['action'] == 'd
     // item location
     // get location data related to this record from database
     $location_q = $dbs->query("SELECT location_id, location_name FROM mst_location");
-    $location_options = array();
+    $location_options = array(array('', 'Pilih lokasi'));
     while ($location_d = $location_q->fetch_row()) {
         $location_options[] = array($location_d[0], $location_d[1]);
     }
-    $form->addSelectList('locationID', __('Location'), $location_options, $rec_d['location_id'] ?? '', 'style="width: 50%" class="form-control"');
+    $form->addSelectList('locationID', __('Location'), $location_options, $rec_d['location_id'] ?? '', 'required style="width: 50%" class="form-control"');
     // item site
     $form->addTextField('text', 'itemSite', __('Shelf Location'), $rec_d['site'] ?? '', 'style="width: 50%;" class="form-control"');
     // collection type
     // get collection type data related to this record from database
     $coll_type_q = $dbs->query("SELECT coll_type_id, coll_type_name FROM mst_coll_type");
-    $coll_type_options = array();
+    $coll_type_options = array(array('', 'Pilih tipe koleksi'));
     while ($coll_type_d = $coll_type_q->fetch_row()) {
         $coll_type_options[] = array($coll_type_d[0], $coll_type_d[1]);
     }
-    $form->addSelectList('collTypeID', __('Collection Type'), $coll_type_options, $rec_d['coll_type_id'] ?? '', 'style="width: 40%" class="form-control"');
+    $form->addSelectList('collTypeID', __('Collection Type'), $coll_type_options, $rec_d['coll_type_id'] ?? '', 'required style="width: 40%" class="form-control"');
     // item status
     // get item status data from database
     $item_status_q = $dbs->query("SELECT item_status_id, item_status_name FROM mst_item_status");

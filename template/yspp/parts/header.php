@@ -10,13 +10,15 @@
 -->
 <?php
 // clean request uri from xss
+$ysLocale = basename(dirname(\SLiMS\Polyglot\Memory::getInstance()->getLocalePath(), 2));
+$ysEsc = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
 $request_uri = urlencode(strip_tags(urldecode($_SERVER['REQUEST_URI'])));
 ?>
 <!DOCTYPE html>
-<html>
+<html lang="<?= $ysEsc(str_replace('_', '-', $ysLocale)) ?>">
 <head>
     <meta charset="utf-8">
-    <title><?php echo $page_title; ?></title>
+    <title><?php echo $ysEsc($page_title); ?></title>
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -26,36 +28,36 @@ $request_uri = urlencode(strip_tags(urldecode($_SERVER['REQUEST_URI'])));
     <meta http-equiv="Expires" content="Sat, 26 Jul 1997 05:00:00 GMT"/>
     <?php echo $metadata;?>
     <?php if (isset($_GET['p']) && ($_GET['p'] == 'show_detail')): ?>
-        <meta name="description" content="<?php echo substr($notes, 0, 152) . '...'; ?>">
-        <meta name="keywords" content="<?php echo $subject; ?>">
+        <meta name="description" content="<?php echo $ysEsc(substr($notes, 0, 152) . '...'); ?>">
+        <meta name="keywords" content="<?php echo $ysEsc($subject); ?>">
     <?php else: ?>
-        <meta name="description" content="<?php echo $page_title; ?>">
-        <meta name="keywords" content="<?php echo $sysconf['library_subname']; ?>">
+        <meta name="description" content="<?php echo $ysEsc($page_title); ?>">
+        <meta name="keywords" content="<?php echo $ysEsc($sysconf['library_subname']); ?>">
     <?php endif; ?>
     <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1">
     <meta name="generator" content="<?php echo SENAYAN_VERSION ?>">
     <meta name="theme-color" content="#000">
 
-    <meta property="og:locale" content="<?php echo str_replace('-', '_', $sysconf['default_lang']); ?>"/>
+    <meta property="og:locale" content="<?php echo $ysEsc($ysLocale); ?>"/>
     <meta property="og:type" content="book"/>
-    <meta property="og:title" content="<?php echo $page_title; ?>"/>
+    <meta property="og:title" content="<?php echo $ysEsc($page_title); ?>"/>
     <?php if (isset($_GET['p']) && ($_GET['p'] == 'show_detail')): ?>
-        <meta property="og:description" content="<?php echo substr($notes, 0, 152) . '...'; ?>"/>
+        <meta property="og:description" content="<?php echo $ysEsc(substr($notes, 0, 152) . '...'); ?>"/>
     <?php else: ?>
-        <meta property="og:description" content="<?php echo $sysconf['library_subname']; ?>"/>
+        <meta property="og:description" content="<?php echo $ysEsc($sysconf['library_subname']); ?>"/>
     <?php endif; ?>
-    <meta property="og:url" content="//<?php echo $_SERVER["SERVER_NAME"] . $request_uri; ?>"/>
-    <meta property="og:site_name" content="<?php echo $sysconf['library_name']; ?>"/>
+    <meta property="og:url" content="//<?php echo $ysEsc($_SERVER["SERVER_NAME"] . $request_uri); ?>"/>
+    <meta property="og:site_name" content="<?php echo $ysEsc($sysconf['library_name']); ?>"/>
     <?php if (isset($_GET['p']) && ($_GET['p'] == 'show_detail')): ?>
-        <meta property="og:image" content="//<?php echo $_SERVER["SERVER_NAME"] . SWB . $image_src ?>"/>
+        <meta property="og:image" content="//<?php echo $ysEsc($_SERVER["SERVER_NAME"] . SWB . ($image_src ?? '')) ?>"/>
     <?php else: ?>
         <meta property="og:image"
-              content="//<?php echo $_SERVER["SERVER_NAME"] . SWB . $sysconf['template']['dir']; ?>/default/img/logo.png"/>
+              content="//<?php echo $ysEsc($_SERVER["SERVER_NAME"] . SWB . $sysconf['template']['dir']); ?>/default/img/logo.png"/>
     <?php endif; ?>
 
     <meta name="twitter:card" content="summary">
-    <meta name="twitter:url" content="//<?php echo $_SERVER["SERVER_NAME"] . $request_uri; ?>"/>
-    <meta name="twitter:title" content="<?php echo $page_title; ?>"/>
+    <meta name="twitter:url" content="//<?php echo $ysEsc($_SERVER["SERVER_NAME"] . $request_uri); ?>"/>
+    <meta name="twitter:title" content="<?php echo $ysEsc($page_title); ?>"/>
     <?php if (isset($_GET['p']) && ($_GET['p'] == 'show_detail')): ?>
         <meta property="twitter:image" content="//<?php echo $_SERVER["SERVER_NAME"] . SWB . $image_src ?>"/>
     <?php else: ?>
@@ -81,6 +83,8 @@ $request_uri = urlencode(strip_tags(urldecode($_SERVER['REQUEST_URI'])));
     <!-- // my custom style -->
     <link rel="stylesheet" href="<?php echo assets('css/style.css?v=' . date('Ymd-his')); ?>">
 
+    <link rel="stylesheet" href="<?= assets('css/tokens.css') ?>">
+    <link rel="stylesheet" href="<?= assets('css/layanan.css') ?>">
     <?php
     $icon = SWB . 'webicon.ico';
     if (isset($sysconf['webicon']) && !empty($sysconf['webicon']) && $imagesDisk->isExists($path = 'default/' . $sysconf['webicon']))
@@ -88,7 +92,7 @@ $request_uri = urlencode(strip_tags(urldecode($_SERVER['REQUEST_URI'])));
         $icon = SWB . 'lib/minigalnano/createthumb.php?filename=images/' . $path . '&width=130';
     }
     ?>
-    <link rel="shortcut icon" href="<?= $icon ?>" type="image/x-icon"/>
+    <link rel="shortcut icon" href="<?= $ysEsc($icon) ?>" type="image/x-icon"/>
 
     <!-- // load vue js -->
     <script src="<?php echo assets('js/vue.min.js'); ?>"></script>

@@ -14,10 +14,10 @@
             <div class="col-md-3">
               <?php
               if(isset($sysconf['logo_image']) && $sysconf['logo_image'] != '' && $imagesDisk->isExists($path = 'default/'.$sysconf['logo_image'])){
-                echo '<img class="h-10 w-15" src="'.SWB . 'lib/minigalnano/createthumb.php?filename=images/' . $path.'&width=350">';
+                echo '<img alt="" class="h-10 w-15" src="'.SWB . 'lib/minigalnano/createthumb.php?filename=images/' . $ysEsc($path).'&amp;width=350">';
               }
               elseif (file_exists(__DIR__ . '/../assets/images/logo.png')) {
-                echo '<img class="h-12 w-12 mb-2" src="' . assets(v('images/logo.png')) . '">';
+                echo '<img alt="" class="h-12 w-12 mb-2" src="' . assets(v('images/logo.png')) . '">';
               } else {
                 ?>
                   <svg
@@ -34,10 +34,11 @@
                     c0.3,0.2,0.5,0.5,0.6,0.9l0,62.3L114.4,98.8L114.4,98.8z M95.3,68.6v39.4L23.1,66.4V26.9L95.3,68.6z"/>
                 </svg>
               <?php } ?>
-                <div class="mb-4"><?php echo $sysconf['library_name']; ?></div>
+                <div class="mb-4"><?= $ysEsc($sysconf['library_name']) ?></div>
                 <ul class="list-reset">
                     <li><a class="text-light" href="index.php?p=libinfo"><?= __('Information'); ?></a></li>
-                    <li><a class="text-light" href="index.php?p=services"><?= __('Services'); ?></a></li>
+                    <li><a class="text-light" href="index.php?p=visitor">Buku Tamu</a></li>
+                    <li><a class="text-light" href="index.php?p=help">Bantuan</a></li>
                     <li><a class="text-light" href="index.php?p=librarian"><?= __('Librarian'); ?></a></li>
                     <li><a class="text-light" href="index.php?p=member"><?= __('Member Area'); ?></a></li>
                 </ul>
@@ -50,14 +51,14 @@
             </div>
             <div class="col-md-4 pt-8 md:pt-0">
                 <h4 class="mb-4"><?= __('Search'); ?></h4>
-                <div class="mb-2"><?= __('start it by typing one or more keywords for title, author or subject'); ?></div>
+                <div class="mb-2">Ketik judul buku, nama pengarang, atau subjek.</div>
                 <form action="index.php">
-                    <input type="hidden" ref="csrf_token" value="<?= $_SESSION['csrf_token']??'' ?>">
-                    <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token']??'' ?>">
+                    <input type="hidden" ref="csrf_token" value="<?= $ysEsc($_SESSION['csrf_token'] ?? '') ?>">
+                    <input type="hidden" name="csrf_token" value="<?= $ysEsc($_SESSION['csrf_token'] ?? '') ?>">
                     <div class="input-group mb-3">
                         <input name="keywords" type="text" class="form-control"
                                placeholder="<?= __('Enter keywords'); ?>"
-                               aria-label="Enter keywords"
+                               aria-label="Kata kunci pencarian"
                                aria-describedby="button-addon2">
                         <div class="input-group-append">
                             <button class="btn btn-primary" type="submit" value="search" name="search"
@@ -108,6 +109,7 @@ include LIB . "contents/chat.php"; ?>
 
 <!-- // load our vue app.js -->
 <script src="<?php echo assets(v('js/app.js')); ?>"></script>
+<script src="<?= assets(v('js/layanan.js')) ?>"></script>
 <script src="<?php echo assets(v('js/app_jquery.js')); ?>"></script>
 <?php include __DIR__ . "/../assets/js/vegas.js.php"; ?>
 <?php if ($sysconf['chat_system']['enabled'] && $sysconf['chat_system']['opac']) : ?>

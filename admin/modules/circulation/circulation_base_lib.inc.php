@@ -37,6 +37,8 @@ define('LOAN_NOT_PERMITTED_PENDING', 8);
 define('ITEM_LOAN_FORBID', 9);
 define('ITEM_RESERVED', 10);
 
+require_once SB.'plugins/yspp_layanan/Transaksi.php';
+
 class circulation extends member
 {
     protected $loan_limit = 0;
@@ -151,37 +153,28 @@ class circulation extends member
         if ($this->is_pending) {
             return LOAN_NOT_PERMITTED_PENDING;
         }
-        $_q = $this->obj_db->query("SELECT b.title, i.coll_type_id,
-            b.gmd_id, ist.no_loan FROM biblio AS b
-            LEFT JOIN item AS i ON b.biblio_id=i.biblio_id
-            LEFT JOIN mst_item_status AS ist ON i.item_status_id=ist.item_status_id
-            WHERE i.item_code='$str_item_code'");
-        $_d = $_q->fetch_row();
-        if ($_q->num_rows > 0) {
-            // first, check for availability for this item
-            $_avail_q = $this->obj_db->query("SELECT item_code FROM loan AS L
-                WHERE L.item_code='$str_item_code' AND L.is_lent=1 AND L.is_return=0");
-            // if we find any record then it means the item is unavailable
-            if ($_avail_q->num_rows > 0) {
+        $_q = $this->obj_db->execute_query("SELECT b.title, i.coll_type_id,
+            b.gmd_id, ist.no_loan, i.item_code, ct.coll_type_name, ml.location_id AS lokasi_ada
+            FROM item i JOIN biblio b ON b.biblio_id=i.biblio_id
+            LEFT JOIN mst_location ml ON ml.location_id=i.location_id
+            LEFT JOIN mst_coll_type ct ON ct.coll_type_id=i.coll_type_id
+            LEFT JOIN mst_item_status ist ON i.item_status_id=ist.item_status_id
+            WHERE i.item_code=?", [$str_item_code]);
+        if ($_d = $_q->fetch_row()) {
+            // Gunakan kode asli meski urutan huruf besar dan kecil berbeda.
+            $str_item_code = $_d[4];
+            $active = $this->obj_db->execute_query(
+                'SELECT 1 FROM loan WHERE item_code=? AND is_lent=1 AND is_return=0 LIMIT 1', [$str_item_code]);
+            if (isset($_SESSION['temp_loan'][$str_item_code]) || $active->num_rows) {
                 return ITEM_UNAVAILABLE;
             }
-            // check loan status for item
-            if ((integer)$_d[3] > 0) {
+            if (!$_d[5] || !$_d[6] || (int)$_d[3] || in_array(strtolower(trim((string)$_d[5])), ['referensi','reference'], true)) {
                 return ITEM_LOAN_FORBID;
             }
-            // check if loan rules are ignored
-            if (!defined('IGNORE_LOAN_RULES')) {
-                // check if this item is being reserved by other member
-                $_resv_q = $this->obj_db->query("SELECT * FROM reserve AS rs
-                    WHERE rs.item_code='$str_item_code' AND rs.member_id<>'".$_SESSION['memberID']."'");
-                if ($_resv_q->num_rows > 0) {
-                    $_resv2_q = $this->obj_db->query("SELECT * FROM reserve AS rs
-                        WHERE rs.item_code='$str_item_code' ORDER BY reserve_date ASC LIMIT 1");
-                    $_resv2_d = $_resv2_q->fetch_assoc();
-                    if ($_resv2_d['member_id'] != $_SESSION['memberID']) {
-                        return ITEM_RESERVED;
-                    }
-                }
+            $pesan = $this->obj_db->execute_query(
+                'SELECT member_id FROM reserve WHERE item_code=? ORDER BY reserve_date ASC LIMIT 1', [$str_item_code])->fetch_row();
+            if ($pesan && $pesan[0] !== $this->member_id && $bool_ignore_rules !== ITEM_RESERVED) {
+                return ITEM_RESERVED;
             }
             // loan date
             $_loan_date = date('Y-m-d');
@@ -207,25 +200,12 @@ class circulation extends member
                 }
             }
 
-            // check if we ignoring loan rules
-            if (defined('IGNORE_LOAN_RULES')) {
-                $_SESSION['temp_loan'][$str_item_code] = array(
-                    'item_code' => $str_item_code,
-                    'loan_rules_id' => $this->item_loan_rules,
-                    'title' => $_d[0],
-                    'loan_date' => $_loan_date,
-                    'due_date' => $_due_date
-                );
-                return ITEM_SESSION_ADDED;
-            } else if ($this->loan_limit > ($_curr_loan_num + $_curr_session_loan_num)) {
-                // are the loan limit reached?
-                $_SESSION['temp_loan'][$str_item_code] = array(
-                    'item_code' => $str_item_code,
-                    'loan_rules_id' => $this->item_loan_rules,
-                    'title' => $_d[0],
-                    'loan_date' => $_loan_date,
-                    'due_date' => $_due_date
-                );
+            if ($bool_ignore_rules === LOAN_LIMIT_REACHED || $this->loan_limit > ($_curr_loan_num + $_curr_session_loan_num)) {
+                $_SESSION['temp_loan'][$str_item_code] = [
+                    'item_code' => $str_item_code, 'loan_rules_id' => $this->item_loan_rules,
+                    'title' => $_d[0], 'loan_date' => $_loan_date, 'due_date' => $_due_date,
+                    'ys_override' => (int)$bool_ignore_rules
+                ];
                 return ITEM_SESSION_ADDED;
             } else {
                 return LOAN_LIMIT_REACHED;
@@ -252,33 +232,53 @@ class circulation extends member
      * @param   integer $int_loan_id
      * @return  integer/boolean
      **/
-    public function returnItem($int_loan_id)
-    {
-        $_return_date = date('Y-m-d');
-        // check for overdue
-        $_fines = self::countOverdueValue($int_loan_id, $_return_date);
-        // put data to fines table
-        if ($_fines) {
-            // set overdue flags
-            $this->loan_have_overdue = true;
-            $this->overdue_days = $_fines['days'];
-            $overdue_description = str_replace("{item_code}", $_fines['item'], __("Overdue fines for item {item_code}"));
-            if (is_numeric($this->overdue_days) AND $this->overdue_days > 0) {
-                $this->obj_db->query("INSERT INTO fines (fines_date, member_id, debet, credit, description) VALUES('$_return_date', '".$this->member_id ."', ".$_fines['value'].", 0, '". $this->obj_db->escape_string($overdue_description) ."')");
-            }
-            // add to receipt
-            if (isset($_SESSION['receipt_record'])) {
-                $_SESSION['receipt_record']['fines'][] = array('days' => $_fines['days'], 'value' => $_fines['value']);
-            }
-        }
-        // update the loan data
-        $this->obj_db->query("UPDATE loan SET is_return=1, return_date='$_return_date', last_update='".date("Y-m-d H:i:s")."' WHERE loan_id=$int_loan_id AND member_id='".$this->member_id."' AND is_lent=1 AND is_return=0");
+    public $pinjamanLain = false;
+    public $dendaKembali = false;
 
-        // Update loan history (replaces update_loan_history trigger)
-        $this->updateLoanHistory($int_loan_id, array(
-            'is_return' => 1,
-            'return_date' => $_return_date
-        ));
+    public function returnItem($int_loan_id, $kilat = false)
+    {
+        try {
+            return TransaksiYspp::jalankan($this->obj_db, function () use ($int_loan_id, $kilat) {
+                return $this->catatKembali((int)$int_loan_id, $kilat);
+            });
+        } catch (Throwable $e) {
+            $this->error = 'Status belum terkonfirmasi. Periksa pinjaman dan riwayat sebelum memproses lagi.';
+            return false;
+        }
+    }
+
+    private function catatKembali(int $int_loan_id, bool $kilat)
+    {
+        $aktif = $this->obj_db->execute_query('SELECT item_code FROM loan
+            WHERE loan_id=? AND member_id=? AND is_lent=1 AND is_return=0',
+            [$int_loan_id, $this->member_id])->fetch_row();
+        if (!$aktif) {
+            $this->error = 'Pinjaman ini tidak aktif. Muat ulang daftar pinjaman anggota.';
+            return false;
+        }
+        if ($this->obj_db->execute_query("SELECT 1 FROM fines WHERE member_id=? AND description LIKE ? LIMIT 1",
+            [$this->member_id, 'YSPP | Menunggu | Buku | '.$int_loan_id.' | %'])->num_rows) {
+            $this->error = 'Buku sedang ditandai hilang. Buka Denda dan barang. Terima pengganti atau batalkan tanda hilang jika buku sudah ditemukan.';
+            return false;
+        }
+        $this->pinjamanLain = (bool)$this->obj_db->execute_query(
+            'SELECT 1 FROM loan WHERE item_code=? AND loan_id<>? AND is_lent=1 AND is_return=0 LIMIT 1',
+            [$aktif[0], $int_loan_id])->num_rows;
+        if ($kilat && $this->pinjamanLain) {
+            $this->error = 'Ada beberapa pinjaman aktif untuk kode ini. Tidak ada data yang diubah. Periksa Pinjaman Saat Ini pada akun anggota terkait.';
+            return false;
+        }
+        $_return_date = date('Y-m-d');
+        $_fines = $this->dendaKembali = self::countOverdueValue($int_loan_id, $_return_date);
+        $this->obj_db->execute_query('UPDATE loan SET is_return=1, return_date=?, last_update=NOW()
+            WHERE loan_id=? AND member_id=? AND is_lent=1 AND is_return=0',
+            [$_return_date, $int_loan_id, $this->member_id]);
+        if ($this->obj_db->affected_rows !== 1) {
+            $this->error = 'Pinjaman sudah diproses. Periksa daftar pinjaman anggota.';
+            return false;
+        }
+        $this->updateLoanHistory($int_loan_id, ['is_return'=>1, 'return_date'=>$_return_date]);
+        $this->catatTerlambat($_fines, $_return_date);
 
         // add to receipt
         if (isset($_SESSION['receipt_record'])) {
@@ -306,52 +306,75 @@ class circulation extends member
 
 
 
-    /**
-     * extend item loan
-     * @param   integer $int_loan_id
-     * @return  integer/boolean
-     **/
+    private function catatTerlambat($denda, string $hari): void
+    {
+        if (!$denda || !is_numeric($denda['days']) || $denda['days']<=0) return;
+        $this->loan_have_overdue = true;
+        $this->overdue_days = $denda['days'];
+        if ($denda['value'] > 0) {
+            $uraian = str_replace('{item_code}', $denda['item'], __('Overdue fines for item {item_code}'));
+            $this->obj_db->execute_query('INSERT INTO fines (fines_date,member_id,debet,credit,description)
+                VALUES(?,?,?,0,?)', [$hari, $this->member_id, $denda['value'], $uraian]);
+        }
+        if (isset($_SESSION['receipt_record'])) {
+            $_SESSION['receipt_record']['fines'][] = ['days'=>$denda['days'],'value'=>$denda['value']];
+        }
+    }
+
     public function extendItemLoan($int_loan_id)
     {
-        // check if this item is being reserved by other member
-        $_resv_q = $this->obj_db->query("SELECT l.item_code FROM reserve AS rs
-            INNER JOIN loan AS l ON rs.item_code=l.item_code
-            WHERE l.loan_id=$int_loan_id AND rs.member_id!='".$_SESSION['memberID']."'");
-        if ($_resv_q->num_rows > 0) {
-            return ITEM_RESERVED;
+        try {
+            return TransaksiYspp::jalankan($this->obj_db, fn() => $this->perpanjang((int)$int_loan_id));
+        } catch (Throwable $e) {
+            $this->error = 'Periksa tanggal jatuh tempo terbaru sebelum mengulang perpanjangan.';
+            return false;
         }
-        // return this item first
-        self::returnItem($int_loan_id);
-        // get loan rules for this loan
-        $_loan_rules_q = $this->obj_db->query("SELECT loan_periode FROM mst_loan_rules AS lr LEFT JOIN
-            loan AS l ON lr.loan_rules_id=l.loan_rules_id WHERE loan_id=$int_loan_id");
-        if ($_loan_rules_q->num_rows > 0) {
-            $_loan_rules_d = $_loan_rules_q->fetch_row();
-            $this->loan_periode = $_loan_rules_d[0];
+    }
+
+    private function perpanjang(int $int_loan_id)
+    {
+        $data = $this->obj_db->execute_query("SELECT l.item_code,l.renewed,l.due_date,lr.loan_periode,lr.reborrow_limit,
+            s.no_loan,c.coll_type_name FROM loan l JOIN item i ON l.item_code=i.item_code
+            LEFT JOIN mst_loan_rules lr ON l.loan_rules_id=lr.loan_rules_id
+            LEFT JOIN mst_item_status s ON i.item_status_id=s.item_status_id
+            LEFT JOIN mst_coll_type c ON i.coll_type_id=c.coll_type_id
+            WHERE l.loan_id=? AND l.member_id=? AND l.is_lent=1 AND l.is_return=0",
+            [$int_loan_id,$this->member_id])->fetch_assoc();
+        if (!$data || $this->is_pending || $this->is_expire || $data['no_loan'] ||
+            in_array(strtolower(trim((string)$data['coll_type_name'])),['reference','referensi'],true) ||
+            (int)$data['renewed'] >= (int)($data['reborrow_limit'] ?? $this->reborrow_limit) ||
+            in_array($int_loan_id, $_SESSION['reborrowed'] ?? [])) {
+            $this->error = 'Perpanjangan ditolak. Periksa status, masa aktif dan batas perpanjangan.';
+            return false;
         }
+        if ($this->obj_db->execute_query('SELECT 1 FROM reserve WHERE item_code=? AND member_id<>? LIMIT 1',
+            [$data['item_code'],$this->member_id])->num_rows) return ITEM_RESERVED;
+        $this->loan_periode = $data['loan_periode'] ?? $this->loan_periode;
         // due date
         $_loan_date = date('Y-m-d');
         // calculate due date
-        $_due_date = simbio_date::getNextDate($this->loan_periode, $_loan_date);
+        $_due_date = simbio_date::getNextDate($this->loan_periode, max($_loan_date,$data['due_date']));
         $_due_date = simbio_date::getNextDateNotHoliday($_due_date, $this->holiday_dayname, $this->holiday_date);
         // check if due date is not more than member expiry date
         $_expiry_date_compare = simbio_date::compareDates($_due_date, $this->expire_date);
         if ($_expiry_date_compare != $this->expire_date) {
             $_due_date = $this->expire_date;
         }
-        $query = $this->obj_db->query("UPDATE loan SET renewed=renewed+1, due_date='$_due_date', is_return=0
-            WHERE loan_id=$int_loan_id AND member_id='".$this->member_id."'");
-
-        $_renewed_q = $this->obj_db->query("SELECT renewed FROM loan WHERE loan_id=$int_loan_id");
-        $_renewed_d = $_renewed_q->fetch_row();
-        $new_renewed_count = intval($_renewed_d[0]);
-
-        // Update loan history (replaces update_loan_history trigger)
-        $this->updateLoanHistory($int_loan_id, array(
-            'renewed' => $new_renewed_count,
-            'is_return' => 0
-        ));
-
+        if ($_due_date <= $data['due_date']) {
+            $this->error='Masa aktif anggota tidak cukup untuk perpanjangan.';
+            return false;
+        }
+        $fines = $this->dendaKembali = self::countOverdueValue($int_loan_id, $_loan_date);
+        $this->obj_db->execute_query('UPDATE loan SET renewed=renewed+1,due_date=?,return_date=NULL,last_update=NOW()
+            WHERE loan_id=? AND member_id=? AND is_lent=1 AND is_return=0 AND renewed=?',
+            [$_due_date,$int_loan_id,$this->member_id,$data['renewed']]);
+        if ($this->obj_db->affected_rows !== 1) {
+            $this->error = 'Pinjaman berubah. Muat ulang daftar pinjaman.';
+            return false;
+        }
+        $this->obj_db->execute_query('UPDATE loan_history SET due_date=?,renewed=?,is_return=0,return_date=NULL,last_update=NOW()
+            WHERE loan_id=?', [$_due_date,(int)$data['renewed']+1,$int_loan_id]);
+        $this->catatTerlambat($fines, $_loan_date);
         $_SESSION['reborrowed'][] = $int_loan_id;
         // add to receipt
         if (isset($_SESSION['receipt_record'])) {
@@ -426,7 +449,7 @@ class circulation extends member
             }
             // calculate fines value
             if ($_on_grace_periode) {
-                return array('days' => 'On Grace Periode', 'value' => 0, 'item' => $_loan_d[2]);
+                return array('days' => 'Masa tenggang', 'value' => 0, 'item' => $_loan_d[2]);
             } else {
                 $_fines_value = $this->fine_each_day*$_overdue_days;
                 if (isset($_overdue_days_ignore_holiday)){
@@ -473,79 +496,26 @@ class circulation extends member
      **/
     protected function insertLoanHistory($loan_id, $loan_data)
     {
-        // Get additional bibliographic information
-        $query = "SELECT
-            b.title,
-            b.biblio_id,
-            IF(i.call_number IS NULL, b.call_number, i.call_number) as call_number,
-            b.classification,
-            g.gmd_name,
-            l.language_name,
-            ml.location_name,
-            mct.coll_type_name,
-            m.member_name,
-            mmt.member_type_name
-        FROM item i
-        LEFT JOIN biblio b ON i.biblio_id=b.biblio_id
-        LEFT JOIN mst_gmd g ON g.gmd_id=b.gmd_id
-        LEFT JOIN mst_language l ON b.language_id=l.language_id
-        LEFT JOIN mst_location ml ON i.location_id=ml.location_id
-        LEFT JOIN mst_coll_type mct ON i.coll_type_id=mct.coll_type_id
-        LEFT JOIN member m ON m.member_id='{$loan_data['member_id']}'
-        LEFT JOIN mst_member_type mmt ON m.member_type_id=mmt.member_type_id
-        WHERE i.item_code='{$loan_data['item_code']}'";
-
-        $result = $this->obj_db->query($query);
-        if ($result && $result->num_rows > 0) {
-            $biblio_data = $result->fetch_assoc();
-
-            // Prepare loan history data with proper escaping and handle literal values
-            $history_data = array(
-                'loan_id' => $loan_id,
-                'item_code' => $this->obj_db->escape_string($loan_data['item_code']),
-                'member_id' => $this->obj_db->escape_string($loan_data['member_id']),
-                'loan_date' => $loan_data['loan_date'],
-                'due_date' => $loan_data['due_date'],
-                'renewed' => $this->convertLiteralValue($loan_data['renewed'] ?? 0),
-                'is_lent' => isset($loan_data['is_lent']) ? $loan_data['is_lent'] : 1,
-                'is_return' => $this->convertLiteralValue($loan_data['is_return'] ?? 0),
-                'return_date' => isset($loan_data['return_date']) ? $loan_data['return_date'] : 'NULL',
-                'input_date' => $loan_data['input_date'],
-                'last_update' => $loan_data['last_update'],
-                'title' => $this->obj_db->escape_string($biblio_data['title'] ?? ''),
-                'biblio_id' => $biblio_data['biblio_id'] ?? 0,
-                'call_number' => $this->obj_db->escape_string($biblio_data['call_number'] ?? ''),
-                'classification' => $this->obj_db->escape_string($biblio_data['classification'] ?? ''),
-                'gmd_name' => $this->obj_db->escape_string($biblio_data['gmd_name'] ?? ''),
-                'language_name' => $this->obj_db->escape_string($biblio_data['language_name'] ?? ''),
-                'location_name' => $this->obj_db->escape_string($biblio_data['location_name'] ?? ''),
-                'collection_type_name' => $this->obj_db->escape_string($biblio_data['coll_type_name'] ?? ''),
-                'member_name' => $this->obj_db->escape_string($biblio_data['member_name'] ?? ''),
-                'member_type_name' => $this->obj_db->escape_string($biblio_data['member_type_name'] ?? '')
-            );
-
-            // Build INSERT query
-            $fields = array();
-            $values = array();
-            foreach ($history_data as $field => $value) {
-                $fields[] = $field;
-                if ($value === 'NULL' || $value === null) {
-                    $values[] = 'NULL';
-                } else {
-                    $values[] = "'" . $value . "'";
-                }
-            }
-
-            $insert_query = "INSERT INTO loan_history (" . implode(', ', $fields) . ")
-                           VALUES (" . implode(', ', $values) . ")";
-
-            $insert_result = $this->obj_db->query($insert_query);
-            return $insert_result !== false;
-        }
-
-        return false;
+        // Muat nilai asli, termasuk ID dengan nol di depan, dari pinjaman yang baru dibuat.
+        $this->obj_db->execute_query("INSERT INTO loan_history
+            (loan_id,item_code,biblio_id,title,call_number,classification,gmd_name,language_name,location_name,
+             collection_type_name,member_id,member_name,member_type_name,loan_date,due_date,renewed,is_lent,
+             is_return,return_date,input_date,last_update)
+            SELECT l.loan_id,l.item_code,b.biblio_id,LEFT(b.title,300),COALESCE(i.call_number,b.call_number),
+                   b.classification,g.gmd_name,lang.language_name,ml.location_name,ct.coll_type_name,
+                   l.member_id,m.member_name,t.member_type_name,l.loan_date,l.due_date,l.renewed,
+                   l.is_lent,l.is_return,l.return_date,l.input_date,l.last_update
+            FROM loan l JOIN item i ON i.item_code=l.item_code
+            JOIN biblio b ON i.biblio_id=b.biblio_id
+            JOIN member m ON m.member_id=l.member_id
+            LEFT JOIN mst_gmd g ON g.gmd_id=b.gmd_id
+            LEFT JOIN mst_language lang ON b.language_id=lang.language_id
+            LEFT JOIN mst_location ml ON i.location_id=ml.location_id
+            LEFT JOIN mst_coll_type ct ON i.coll_type_id=ct.coll_type_id
+            LEFT JOIN mst_member_type t ON t.member_type_id=m.member_type_id
+            WHERE l.loan_id=? AND l.member_id=? AND l.item_code=?", [$loan_id,$loan_data['member_id'],$loan_data['item_code']]);
+        return $this->obj_db->affected_rows === 1;
     }
-
 
     /**
      * Update loan history record (replaces update_loan_history trigger)
@@ -555,38 +525,18 @@ class circulation extends member
      **/
     protected function updateLoanHistory($loan_id, $updated_data)
     {
-        $update_fields = array();
-
-        // Map the fields that should be updated in loan_history
-        $updatable_fields = array(
-            'is_lent' => 'is_lent',
-            'is_return' => 'is_return',
-            'renewed' => 'renewed',
-            'return_date' => 'return_date'
-        );
-
-        foreach ($updatable_fields as $loan_field => $history_field) {
-            if (isset($updated_data[$loan_field])) {
-                $value = $updated_data[$loan_field];
-                if ($value === null || $value === 'NULL') {
-                    $update_fields[] = "$history_field=NULL";
-                } elseif ($loan_field === 'renewed' && is_numeric($value)) {
-                    $update_fields[] = "$history_field=" . intval($value);
-                } else {
-                    $update_fields[] = "$history_field='" . $this->obj_db->escape_string($value) . "'";
-                }
+        $set = [];
+        $args = [];
+        foreach (['is_lent','is_return','renewed','return_date','due_date'] as $field) {
+            if (array_key_exists($field, $updated_data)) {
+                $set[] = $field.'=?';
+                $args[] = $updated_data[$field]==='NULL' ? null : $updated_data[$field];
             }
         }
-
-        if (!empty($update_fields)) {
-            $update_query = "UPDATE loan_history SET " . implode(', ', $update_fields) . " WHERE loan_id=$loan_id";
-            $update_result = $this->obj_db->query($update_query);
-            return $update_result !== false;
-        }
-
-        return true;
+        if (!$set) return false;
+        $args[] = (int)$loan_id;
+        return $this->obj_db->execute_query('UPDATE loan_history SET '.implode(', ', $set).', last_update=NOW() WHERE loan_id=?', $args);
     }
-
 
     /**
      * Delete loan history record (replaces delete_loan_history trigger)
@@ -607,6 +557,23 @@ class circulation extends member
      **/
     public function finishLoanSession()
     {
+        try {
+            return TransaksiYspp::jalankan($this->obj_db, function () {
+                $masalah = TransaksiYspp::periksa($this->obj_db, (string)$this->member_id);
+                if ($masalah !== null) {
+                    $this->error = 'Pinjaman baru belum disimpan. '.$masalah;
+                    return TRANS_FLUSH_ERROR;
+                }
+                return $this->simpanAntrean();
+            });
+        } catch (Throwable $e) {
+            $this->error = 'Simpan belum terkonfirmasi. Periksa daftar pinjaman sebelum mengulang.';
+            return TRANS_FLUSH_ERROR;
+        }
+    }
+
+    private function simpanAntrean()
+    {
         // receipt
         if (isset($_SESSION['receipt_record'])) {
             if (isset($_SESSION['receipt_record']['return']) || isset($_SESSION['receipt_record']['extend']) || isset($_SESSION['temp_loan'])) {
@@ -620,7 +587,6 @@ class circulation extends member
         }
         // count number of loans
         if (count($_SESSION['temp_loan']) > 0) {
-            $error_num = 0;
             foreach ($_SESSION['temp_loan'] as $loan_item) {
                 // insert loan data to database
                 if ($loan_item['loan_rules_id']) {
@@ -639,17 +605,34 @@ class circulation extends member
                 $data['last_update'] = date("Y-m-d H:i:s");
                 $data['uid'] = $_SESSION['uid'];
                 try {
-                    $sql_op = new simbio_dbop($this->obj_db);
-                    if ($sql_op->insert('loan', $data)) {
+                    $saved = $this->obj_db->execute_query(
+                        'INSERT INTO loan (loan_rules_id,item_code,member_id,loan_date,due_date,renewed,is_lent,is_return,input_date,last_update,uid)
+                         VALUES (?,?,?,?,?,0,1,0,?,?,?)',
+                        [(int)$loan_item['loan_rules_id'], $data['item_code'], $data['member_id'], $data['loan_date'],
+                         $data['due_date'], $data['input_date'], $data['last_update'], $data['uid']]);
+                    if ($saved) {
+                        unset($_SESSION['temp_loan'][$loan_item['item_code']]);
                         # get last insert id (loan_id)
                         $loan_id = $this->obj_db->insert_id;
 
                         // Insert loan history (replaces insert_loan_history trigger)
-                        $this->insertLoanHistory($loan_id, $data);
+                        try {
+                            if (!$this->insertLoanHistory($loan_id, $data)) {
+                                throw new RuntimeException('Riwayat pinjaman belum tercatat.');
+                            }
+                        } catch (Throwable $e) {
+                            // Pada MyISAM, batalkan hanya baris baru yang gagal dicatat ke riwayat.
+                            $this->obj_db->execute_query('DELETE FROM loan WHERE loan_id=? AND item_code=? AND member_id=? AND is_return=0',
+                                [$loan_id,$data['item_code'],$this->member_id]);
+                            $_SESSION['temp_loan'][$loan_item['item_code']] = $loan_item;
+                            throw $e;
+                        }
 
                         if (isset($_SESSION['receipt_record'])) {
                             // get title
-                            $_title_q = $this->obj_db->query('SELECT title, classification FROM biblio AS b INNER JOIN item AS i ON b.biblio_id=i.biblio_id WHERE i.item_code=\''.$data['item_code'].'\'');
+                            $_title_q = $this->obj_db->execute_query(
+                                'SELECT title, classification FROM biblio b JOIN item i ON b.biblio_id=i.biblio_id WHERE i.item_code=?',
+                                [$data['item_code']]);
                             $_title_d = $_title_q->fetch_row();
                             $_title = $_title_d[0];
                             $_classification = $_title_d[1];
@@ -664,26 +647,21 @@ class circulation extends member
                             $_loans['dueDate'] = $data['due_date'];
                             $_SESSION['receipt_record']['loan'][] = $_loans;
                         }
-                        // remove any reservation related to this items
-                        @$this->obj_db->query('DELETE FROM reserve WHERE member_id=\''.$this->member_id.'\' AND item_code=\''.$data['item_code'].'\'');
+                        $this->obj_db->execute_query('DELETE FROM reserve WHERE member_id=? AND item_code=?',
+                            [$this->member_id, $data['item_code']]);
                     } else {
-                        throw new Exception($sql_op->error);
+                        throw new RuntimeException('Penyimpanan gagal');
                     }
-                } catch (Exception $e) {
-                    $this->error = $e->getMessage();
-                    $error_num++;
+                } catch (Throwable $e) {
+                    $this->error = 'Sebagian data mungkin sudah tersimpan. Muat ulang Sirkulasi dan cocokkan pinjaman sebelum melanjutkan.';
+                    return TRANS_FLUSH_ERROR;
                 }
             }
             // clean all circulation sessions
             $_SESSION['temp_loan'] = array();
             $_SESSION['reborrowed'] = array();
             unset($_SESSION['memberID']);
-            // return the status
-            if ($error_num) {
-                return TRANS_FLUSH_ERROR;
-            } else {
-                return TRANS_FLUSH_SUCCESS;
-            }
+            return TRANS_FLUSH_SUCCESS;
         } else {
             // clean all circulation sessions
             $_SESSION['temp_loan'] = array();

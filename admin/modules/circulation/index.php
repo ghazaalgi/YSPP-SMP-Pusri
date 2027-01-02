@@ -62,7 +62,7 @@ if (isset($_SESSION['memberID']) AND !empty($_SESSION['memberID'])) {
     </div>
     <div class="sub_section">
       <form id="startCirc" action="<?php echo MWB; ?>circulation/circulation_action.php" method="post" class="form-inline">
-      <span class="mr-2"><?php echo __('Member ID'); ?></span>
+      <label for="memberID" class="mr-2">ID anggota</label>
       <?php
       // create AJAX drop down
       $ajaxDD = new simbio_fe_AJAX_select();
@@ -105,6 +105,6 @@ if (isset($_SESSION['memberID']) AND !empty($_SESSION['memberID'])) {
   <?php }
     if (isset($_POST['finishID'])) {
       $msg = str_ireplace('{member_id}', $_POST['finishID'], __('Transaction with member {member_id} is completed'));
-      echo '<div class="infoBox">'.$msg.'</div>';
+      echo '<div class="infoBox">'.htmlspecialchars($msg, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</div>';
     }
 }

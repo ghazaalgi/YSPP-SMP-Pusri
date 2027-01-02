@@ -35,6 +35,7 @@ do_checkIP('smc-circulation');
 // start the session
 require SB.'admin/default/session.inc.php';
 require SB.'admin/default/session_check.inc.php';
+require_once SB.'plugins/yspp_layanan/Transaksi.php';
 
 if (!isset($_SESSION['memberID'])) { die(); }
 
@@ -185,7 +186,7 @@ if (isset($_SESSION['memberID'])) {
     }
     echo $loan_list->printTable();
     // hidden form for return and extend process
-    echo '<form name="loanHiddenForm" method="post" action="circulation_action.php"><input type="hidden" name="process" value="return" /><input type="hidden" name="loanID" value="" /></form>';
+    echo '<form name="loanHiddenForm" method="post" action="circulation_action.php">'.TransaksiYspp::token().'<input type="hidden" name="process" value="return" /><input type="hidden" name="loanID" value="" /></form>';
 ?>
 <script type="text/javascript">
 // registering event for send email button

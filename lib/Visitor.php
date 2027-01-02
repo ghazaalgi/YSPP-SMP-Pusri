@@ -65,15 +65,15 @@ class Visitor
         //DB::debug();
 
         try {
-            $query = "SELECT member_id,member_name,member_image,inst_name, IF(TO_DAYS('".date('Y-m-d')."')>TO_DAYS(expire_date), 1, 0) AS is_expire FROM member WHERE member_id = ?";
+            $query = "SELECT member_id,member_name,member_image,inst_name, IF(TO_DAYS(?)>TO_DAYS(expire_date), 1, 0) AS is_expire FROM member WHERE member_id = ?";
             $statement = $db->prepare($query);
-            $statement->execute([$memberId]);
+            $statement->execute([date('Y-m-d'), $memberId]);
 
             // room code check
             if (isset($_GET['room']) && strlen($_GET['room']) > 5) throw new \PDOException("Room code is not valid!");
 
             // Member
-            if ($statement->rowCount() > 0)
+            if ($statement->rowCount() > 0 && ($_POST['visitKind'] ?? null) !== 'guest')
             {
                 $this->member = true;
                 $data = $statement->fetch(\PDO::FETCH_NUM);
@@ -111,7 +111,20 @@ class Visitor
             $insertQuery = "INSERT INTO visitor_count (member_id, member_name, institution, room_code, checkin_date) VALUES (?,?,?,?,?)";
             $insertStatement = $db->prepare($insertQuery);
 
-            if ($this->opac->enable_visitor_limitation && $this->alreadyCheckIn($memberId, $this->member))
+            // Kedua pintu masuk berbagi kunci. Hitung jeda dari catatan terakhir yang berhasil.
+            $locked = null;
+            $limit = (int)$this->visitTimeLimit;
+            $enabled = (bool)$this->opac->enable_visitor_limitation;
+            if ($this->member) {
+                $school = (int)($this->opac->yspp_jeda ?? 15);
+                $this->visitTimeLimit = (string)max($enabled ? $limit : 0, min(1440, max(1, $school)));
+                $key = 'ys.visit.'.substr(hash('sha256', (string)$this->data[0]), 0, 52);
+                $lock = $db->prepare('SELECT GET_LOCK(?,5)');
+                $lock->execute([$key]);
+                if ((int)$lock->fetchColumn() !== 1) throw new \PDOException('Sibuk');
+                $locked = $key;
+            }
+            if (($this->member || $enabled) && $this->alreadyCheckIn($this->member ? $this->data[0] : $memberId, $this->member))
             {
                 $this->result = true;
                 $this->alreadyCheckIn = true;
@@ -124,6 +137,10 @@ class Visitor
             // set error
             $this->error = $e->getMessage();
             $this->result = false;
+        } finally {
+            if (isset($locked)) {
+                $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$locked]);
+            }
         }
 
         return $this;

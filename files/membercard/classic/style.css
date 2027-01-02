@@ -1,0 +1,7 @@
+@charset "UTF-8";
+@media print {
+  #front-card, #back-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

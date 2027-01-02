@@ -9,40 +9,27 @@
 
 'use strict';
 
-Vue.directive('click-outside', {
-    priority: 700,
-    bind: function (el, binding, vnode) {
-        window.event = function (event) {
-            if (!(el === event.target || el.contains(event.target))) {
-                vnode.context[binding.expression](event);
-            }
-        };
-        document.body.addEventListener('click', window.event)
-    },
-    unbind: function (el) {
-        document.body.removeEventListener('click', window.event)
-    },
-});
-
 const show_advanced = new Vue({
     el: '#search-wraper',
     data: function () {
         return {
             show: false,
-            isFocus: false,
+            restoring: false,
+            fields: { keywords:'Semua', author:'Pengarang', subject:'Subjek', isbn:'ISBN/ISSN' },
             searchBy: 'keywords',
-            keywords: '',
+            keywords: new URLSearchParams(location.search).get('keywords') || '',
             tmpObj: {}
         }
     },
     computed: {
         lastKeywords: function () {
-            let raw = localStorage.getItem('keywords')
+            let raw;
+            try { raw = localStorage.getItem('keywords'); } catch (e) { return []; }
             if (raw) {
                 try {
                     let keywords = JSON.parse(raw), arr = []
                     for (let key in keywords) {
-                        if (keywords.hasOwnProperty(key)) {
+                        if (Object.prototype.hasOwnProperty.call(keywords, key)) {
                             arr.push(keywords[key].time)
                             keywords[key].text = key
                             this.tmpObj[keywords[key].time] = keywords[key]
@@ -60,30 +47,35 @@ const show_advanced = new Vue({
         }
     },
     methods: {
-        searchOnFocus: function (e) {
+        searchOnFocus() {
+            if (!this.restoring) this.show = true;
+        },
+        closeSearch() {
+            this.show = false;
+            this.restoring = true;
+            this.$refs.keywords.focus({preventScroll:true});
+            this.restoring = false;
+        },
+        leaveSearch(event) {
+            if (!event.currentTarget.contains(event.relatedTarget)) this.show = false;
+        },
+        openFilters() {
             this.show = true;
-            this.isFocus = true;
-            const urlParams = new URLSearchParams(window.location.search);
-            const search = urlParams.get('search');
-            const page = urlParams.get('p');
-            if (!search && !page) window.scrollTo(0, 250)
+            this.$nextTick(() => this.$el.querySelector('#advanced-wraper button').focus());
         },
-        searchOnBlur: function (e) {
-            this.isFocus = false
+        searchOnClick(field) {
+            this.searchBy = field;
+            this.searchSubmit();
         },
-        hideSearch: function () {
-            if (!this.isFocus) {
-                this.show = false;
-                this.searchBy = 'keywords'
+        searchUrl(field, text) {
+            const name = Object.prototype.hasOwnProperty.call(this.fields, field) ? field : 'keywords';
+            return 'index.php?' + new URLSearchParams({[name]:text, search:'search'}).toString();
+        },
+        searchSubmit() {
+            if (this.keywords) {
+                try { this.saveKeyword(); } catch (e) { /* Storage optional. */ }
             }
-        },
-        searchOnClick: function (searchBy) {
-            this.searchBy = searchBy
-            this.searchSubmit()
-        },
-        searchSubmit: function () {
-            if (this.keywords !== '') this.saveKeyword()
-            window.location.href = `index.php?${this.searchBy}=${this.keywords}&search=search`;
+            window.location.assign(this.searchUrl(this.searchBy, this.keywords));
         },
         saveKeyword: function () {
             let rawKeywords = localStorage.getItem('keywords')
@@ -95,7 +87,7 @@ const show_advanced = new Vue({
                     console.error(e.message)
                 }
             }
-            if (keywords.hasOwnProperty(this.keywords)) {
+            if (Object.prototype.hasOwnProperty.call(keywords, this.keywords)) {
                 keywords[this.keywords] = {
                     count: keywords[this.keywords].count + 1,
                     searchBy: this.searchBy,
@@ -124,7 +116,7 @@ Vue.component('slims-subject', {
     render: function(createElement) {
         return createElement('a', {
             domProps: {
-                innerHTML: this.topic
+                textContent: this.topic
             },
             attrs: {
                 href: `index.php?subject="${encodeURIComponent(this.topic).replace(/%20/g, "+")}"&search=search`,

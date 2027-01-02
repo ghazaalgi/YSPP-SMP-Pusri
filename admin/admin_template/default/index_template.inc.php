@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="<?= htmlspecialchars(str_replace('_', '-', (string)($_SESSION['lang'] ?? $sysconf['default_lang'] ?? 'id_ID')), ENT_QUOTES, 'UTF-8') ?>">
 <head>
     <title><?php echo $page_title; ?></title>
     <meta charset="utf-8">
@@ -69,16 +69,24 @@
             padding: 0;
         }
     </style>
+<link rel="stylesheet" href="<?= SWB ?>template/yspp/assets/css/tokens.css">
+<link rel="stylesheet" href="<?= SWB ?>admin/admin_template/default/css/layanan.css">
+<script defer src="<?= SWB ?>admin/admin_template/default/js/layanan.js"></script>
+<link rel="stylesheet" href="<?= SWB ?>admin/admin_template/default/css/sekolah.css">
+<script defer src="<?= SWB ?>admin/admin_template/default/js/sekolah.js"></script>
 </head>
 <body>
 
 <header id="header">
-    <nav id="mainMenu">
+    <button id="ys-menu" class="btn btn-primary" aria-expanded="false" aria-controls="sidepan" type="button">Menu</button>
+    <nav id="mainMenu" aria-label="Modul petugas">
         <?php echo $main_menu; ?>
     </nav>
 </header>
     
-<nav id="sidepan">
+<div id="ys-mask" hidden></div>
+<nav id="sidepan" aria-label="Menu modul">
+    <button id="ys-close" type="button">Tutup menu</button>
     <div class="s-user" id="profile">
         <div class="s-user-frame">
             <a href="<?php echo MWB.'system/app_user.php?changecurrent=true&action=detail'; ?>" class="s-user-photo subMenuItem">
@@ -90,16 +98,16 @@
                     $user_image_url = '../lib/minigalnano/createthumb.php?filename=' . IMG . '/persons/' . urlencode(urlencode($user_image)) . '&width=200';
                 }
                 ?>
-                <img src="<?= $user_image_url ?>" alt="Photo <?php echo $_SESSION['realname'] ?>">
+                <img src="<?= htmlspecialchars($user_image_url, ENT_QUOTES, "UTF-8") ?>" alt="Photo <?= htmlspecialchars($_SESSION['realname'], ENT_QUOTES, 'UTF-8') ?>">
             </a>
         </div>
         <a href="<?php echo MWB.'system/app_user.php?changecurrent=true&action=detail'; ?>">
-        <h4 class="s-user-name"><?php echo $_SESSION['realname']?></h4>
-        <?php echo isset($_SESSION['nname']) ? $_SESSION['nname'] : __('Librarian'); ?>
+        <h4 class="s-user-name"><?= htmlspecialchars($_SESSION['realname'], ENT_QUOTES, 'UTF-8') ?></h4>
+        <?= htmlspecialchars($_SESSION['nname'] ?? __('Librarian'), ENT_QUOTES, 'UTF-8') ?>
         </a>
     </div>
 
-    <?php echo $sub_menu; ?>
+    <?php if (isset($ysPortal)) $ysPortal->navigasi(); echo $sub_menu; ?>
 </nav>
 
 <div class="loader">
@@ -136,7 +144,7 @@ $('.loader').toggleClass('hidden').hide();
 
 let Scrollbar = window.Scrollbar;
 Scrollbar.use(window.OverscrollPlugin)
-Scrollbar.init(document.querySelector('#sidepan'), {
+if (!window.matchMedia('(max-width: 959px)').matches) Scrollbar.init(document.querySelector('#sidepan'), {
     alwaysShowTracks: <?= $sysconf['admin_template']['always_show_tracks']??'false' ?>,
     continuousScrolling: false,
     plugins: {

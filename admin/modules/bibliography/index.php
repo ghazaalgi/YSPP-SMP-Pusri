@@ -131,6 +131,22 @@ if (isset($_POST['saveData']) AND $can_read AND $can_write) {
         writeLog('staff', $_SESSION['uid'], 'system', 'Invalid form submission token, might be a CSRF attack from ' . $_SERVER['REMOTE_ADDR']);
         exit();
     }
+    $pattern = is_string($_POST['itemCodePattern'] ?? null) ? trim($_POST['itemCodePattern']) : '';
+    require_once SB.'plugins/yspp_layanan/Validasi.php';
+    $jumlah = $_POST['totalItems'] ?? '';
+    if (!is_string($jumlah) || (trim($jumlah) !== '' && !ctype_digit(trim($jumlah)))) {
+        ValidasiYspp::tolak('Jumlah eksemplar harus berupa bilangan bulat. Kosongkan untuk menyimpan judul saja.');
+    }
+    $total = (int)$jumlah;
+    if ($total > 0) {
+        ValidasiYspp::eksemplar($dbs);
+        if (preg_match('/[<>\x00-\x1f]/u', $pattern)) ValidasiYspp::tolak('Pilih pola kode tanpa tanda kurung sudut.');
+    }
+    if ($total > 0 && (!preg_match('/0{3,}/', $pattern) || mb_strlen($pattern) > 20 ||
+        $total > (int)$sysconf['max_insert_batch'])) {
+        utility::jsToastr('Bibliografi', 'Periksa jumlah dan pilih pola kode eksemplar yang valid.', 'error');
+        exit();
+    }
     $title = trim(strip_tags($_POST['title']));
     // check form validity
     if (empty($title)) {
@@ -466,51 +482,45 @@ if (isset($_POST['saveData']) AND $can_read AND $can_write) {
             }
         }
 
-        // item batch insert
-        if (trim($_POST['itemCodePattern']) != '' && $_POST['totalItems'] > 0) {
-            $pattern = trim($_POST['itemCodePattern']);
-            $total = (integer)$_POST['totalItems'];
-            $regex = '/0{3,}/';
-
-            if ($total > $sysconf['max_insert_batch']) {
-                utility::jsToastr('Bibliography', sprintf(__('Item Data FAILED to Save. Insert batch item maximum %s copies'), $sysconf['max_insert_batch']), 'warning');
-                die();
-            }
-            preg_match($regex, $pattern, $result);
-            $zeros = strlen($result[0]);
-            $chars = preg_split($regex, $pattern);
-            $chars_first = trim($chars[0]); 
-            $chars_last = (isset($chars[1]) && !empty(trim($chars[1]))) ? trim($chars[1]) : '';
-            $safe_chars_first = preg_quote($chars_first, '/');
-            $safe_chars_last = preg_quote($chars_last, '/');
-            $sql_pattern = '^' . $safe_chars_first . '[0-9]{'.$zeros.',}' . $safe_chars_last . '$';
-            $last_q = $dbs->query("SELECT item_code FROM item WHERE item_code REGEXP '{$sql_pattern}' ORDER BY item_code DESC LIMIT 1");
-            if (!$dbs->errno && $last_q->num_rows > 0) {
-                $last_d = $last_q->fetch_row();
-                $ptn = '/' . $safe_chars_first . '|' . $safe_chars_last . '$/';
-                $last = preg_replace($ptn, '', $last_d[0]);
-                $start = intval($last) + 1;
-            } else {
-                $start = 1;
-            }
-            $start = $start+1;
-            $end = $start + $total;
-            for ($b = $start; $b < $end; $b++) {
-                $itemcode = $chars_first; 
-                if ($zeros > 0) {
-                    $itemcode .= str_pad((string)$b, $zeros, '0', STR_PAD_LEFT);
-                } else {
-                    $itemcode .= $b;
+        // Jumlah nol tetap menyimpan judul saja. Kode pertama mengikuti pola aktif.
+        if ($total > 0 && (int)($updateRecordID ?? $last_biblio_id ?? 0) > 0) {
+            $itemBiblio = (int)($updateRecordID ?? $last_biblio_id);
+            preg_match('/0{3,}/', $pattern, $match, PREG_OFFSET_CAPTURE);
+            $zeros = strlen($match[0][0]);
+            $prefix = substr($pattern, 0, $match[0][1]);
+            $suffix = substr($pattern, $match[0][1] + $zeros);
+            $expr = '^' . preg_quote($prefix, '/') . '[0-9]{' . $zeros . ',}' . preg_quote($suffix, '/') . '$';
+            $itemsDb = \SLiMS\DB::getInstance();
+            $lastQuery = $itemsDb->prepare('SELECT item_code FROM item WHERE item_code REGEXP ?
+                ORDER BY CHAR_LENGTH(item_code) DESC, item_code DESC LIMIT 1');
+            $lastQuery->execute([$expr]);
+            $lastCode = $lastQuery->fetchColumn();
+            $start = $lastCode === false ? 1 : (int)substr($lastCode, strlen($prefix), strlen($lastCode)-strlen($prefix)-strlen($suffix)) + 1;
+            $addItem = $itemsDb->prepare('INSERT INTO item (biblio_id, item_code, received_date, supplier_id, order_no,
+                order_date, item_status_id, site, source, invoice, price, price_currency, invoice_date, call_number,
+                coll_type_id, location_id, input_date, last_update, uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+            $now = date('Y-m-d H:i:s');
+            $post = static fn(string $key) => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+            for ($n = 0; $n < $total; $n++) {
+                $code = $prefix . str_pad((string)($start + $n), $zeros, '0', STR_PAD_LEFT) . $suffix;
+                try {
+                    $added = mb_strlen($code) <= 20 && $addItem->execute([
+                        $itemBiblio, $code, $post('recvDate') ?: null, (int)$post('supplierID'), $post('ordNo'),
+                        $post('orDate') ?: null, $post('itemStatusID'), $post('itemSite'), (int)$post('source'),
+                        $post('invoice'), (int)$post('price'), $post('priceCurrency'), $post('invcDate') ?: null,
+                        strip_tags($post('callNumber')), (int)$post('collTypeID'), $post('locationID'), $now, $now, (int)$_SESSION['uid']
+                    ]);
+                } catch (\PDOException $e) {
+                    $added = false;
                 }
-                $itemcode .= $chars_last;
-                $item_insert_sql = sprintf("INSERT IGNORE INTO item (biblio_id, item_code, received_date, supplier_id, order_no, order_date, item_status_id, site, source, invoice, price, price_currency, invoice_date, call_number, coll_type_id, location_id, input_date, last_update, uid)
-        VALUES ( %d, '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', %d, '%s', '%s', '%s', '%s', '%s', '%s', '%s', %d)",
-                    isset($updateRecordID) ? $updateRecordID : $last_biblio_id, $itemcode, $dbs->escape_string($_POST['recvDate']), intval($_POST['supplierID']), $dbs->escape_string($_POST['ordNo']), $dbs->escape_string($_POST['orDate']), $dbs->escape_string($_POST['itemStatusID']), $dbs->escape_string($_POST['itemSite']), intval($_POST['source']), $dbs->escape_string($_POST['invoice']), intval($_POST['price']), $dbs->escape_string($_POST['priceCurrency']), $dbs->escape_string($_POST['invcDate']), $data['call_number'], intval($_POST['collTypeID']), $dbs->escape_string($_POST['locationID']), date('Y-m-d H:i:s'), date('Y-m-d H:i:s'), $_SESSION['uid']);
-                @$dbs->query($item_insert_sql);
+                if (!$added) {
+                    utility::jsToastr('Bibliografi', "Judul tersimpan. Eksemplar tersimpan $n dari $total. Periksa pola kode dan daftar eksemplar.", 'error');
+                    break;
+                }
             }
 
             // update items data into search_biblio
-            $indexer->updateItems((isset($updateRecordID) ? $updateRecordID : $last_biblio_id));
+            $indexer->updateItems($itemBiblio);
         }
 
         #$isset = array_key_exists('last_biblio_id', get_defined_vars());
@@ -649,8 +659,8 @@ if (!$in_pop_up) {
                 </div>
                 <form name="search" action="<?php echo MWB; ?>bibliography/index.php" id="search" method="get"
                       class="form-inline"><?php echo __('Search'); ?>
-                    <input type="text" name="keywords" id="keywords" class="form-control col-md-3"/>
-                    <select name="field" class="form-control col-md-2">
+                    <input type="text" name="keywords" id="keywords" aria-label="Cari bibliografi" class="form-control col-md-3"/>
+                    <select name="field" aria-label="Ruas pencarian" class="form-control col-md-2">
                         <option value="0"><?php echo __('All Fields'); ?></option>
                         <option value="title"><?php echo __('Title/Series Title'); ?> </option>
                         <option value="subject"><?php echo __('Topics'); ?></option>
@@ -767,8 +777,11 @@ if (isset($_GET['action']) && $_GET['action'] == 'history') {
     $rec_d = $rec_q->fetch_assoc();
 
     // create new instance
-    $form = new FormAjaxWithCustomField('mainForm', $_SERVER['PHP_SELF'] . '?' . $_SERVER['QUERY_STRING'], 'post');
-    $form->submit_button_attr = 'name="saveData" value="' . __('Save') . '" class="s-btn btn btn-default"';
+    // Setelah POST tanpa parameter, PHP dapat tidak mengisi QUERY_STRING.
+    $formPath = MWB . 'bibliography/index.php';
+    $queryString = $_SERVER['QUERY_STRING'] ?? '';
+    $form = new FormAjaxWithCustomField('mainForm', $formPath . ($queryString !== '' ? '?' . htmlspecialchars($queryString, ENT_QUOTES, 'UTF-8') : ''), 'post');
+    $form->submit_button_attr = 'name="saveData" value="Simpan" class="s-btn btn btn-primary"';
     // form table attributes
     $form->table_attr = 'id="dataList" cellpadding="0" cellspacing="0"';
     $form->table_header_attr = 'class="alterCell"';
@@ -816,7 +829,7 @@ if (isset($_GET['action']) && $_GET['action'] == 'history') {
 
     /* Form Element(s) */
     // biblio title
-    $form->addTextField('textarea', 'title', __('Title') . '*', stripslashes(($rec_d ?? [])['title'] ?? ''), 'rows="1" class="form-control"',
+    $form->addTextField('textarea', 'title', __('Title') . '*', stripslashes(($rec_d ?? [])['title'] ?? ''), 'aria-label="Judul" rows="1" class="form-control"',
         __('Main title of collection. Separate child title with colon and pararel title with equal (=) sign.'));
 
     // biblio authors
@@ -831,9 +844,9 @@ if (isset($_GET['action']) && $_GET['action'] == 'history') {
     // end of modification
 
     // biblio edition
-    $form->addTextField('text', 'edition', __('Edition'), $rec_d['edition'] ?? '', 'class="form-control" style="width: 50%;"', __('A version of publication having substantial changes or additions.'));
+    $form->addTextField('text', 'edition', __('Edition'), $rec_d['edition'] ?? '', 'aria-label="Edisi" class="form-control" style="width: 50%;"', __('A version of publication having substantial changes or additions.'));
     // biblio specific detail info/area
-    $form->addTextField('textarea', 'specDetailInfo', __('Specific Detail Info'), $rec_d['spec_detail_info'] ?? '', 'rows="2" class="form-control', __('explain more details about an item e.g. scale within a map, running time in a movie dvd.'));
+    $form->addTextField('textarea', 'specDetailInfo', __('Specific Detail Info'), $rec_d['spec_detail_info'] ?? '', 'rows="2" class="form-control"', __('explain more details about an item e.g. scale within a map, running time in a movie dvd.'));
     // biblio item batch add (by.ido alit)
     $pattern_options = array(
         // default value
@@ -846,9 +859,13 @@ if (isset($_GET['action']) && $_GET['action'] == 'history') {
         $pattern_options = array(array('', '-- ' . __('Choose pattern') . ' --'));
         $pattern_d = $pattern_q->fetch_row();
         $val = unserialize($pattern_d[0]??'');
-        if (!empty($val)) {
-            foreach ($val as $v) {
-                $pattern_options[] = array($v, $v);
+        if (empty($val) && is_string($sysconf['batch_item_code_pattern'] ?? null)) {
+            $val = [$sysconf['batch_item_code_pattern']];
+        }
+        foreach ((array)$val as $v) {
+            if (is_string($v) && $v !== '') {
+                $label = htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+                $pattern_options[] = array($label, $label);
             }
         }
     }
@@ -857,13 +874,14 @@ if (isset($_GET['action']) && $_GET['action'] == 'history') {
     // To avoid a miss processing after a pattern created, I think we should hide the Item Code Manager below
     // $str_input .= '<a href="'.MWB.'master_file/item_code_pattern.php" height="420px" class="s-btn btn btn-default notAJAX openPopUp notIframe" title="'.__('Item code pattern manager').'">'.__('View available pattern').'</a>';
     $str_input = '<div class="form-inline">';
-    $str_input .= simbio_form_element::selectList('itemCodePattern', $pattern_options, '', 'class="form-control col"') . '&nbsp;';
-    $str_input .= '<input type="text" class="form-control col-4 noAutoFocus" name="totalItems" placeholder="' . __('Total item(s)') . '" />&nbsp;';
+    $str_input .= simbio_form_element::selectList('itemCodePattern', $pattern_options, '', 'aria-label="Pola kode eksemplar" class="form-control col"') . '&nbsp;';
+    $str_input .= '<input type="text" class="form-control col-4 noAutoFocus" name="totalItems" aria-label="Jumlah eksemplar" inputmode="numeric" placeholder="' . __('Total item(s)') . '" />&nbsp;';
     $str_input .= '<div class="' . $visibility . '">
-  <div class="bnt btn-group"><div class="btn btn-info" data-toggle="collapse" data-target="#batchItemDetail" aria-expanded="false" aria-controls="batchItemDetail">' . __('Options') . '</div>';
+  <div class="bnt btn-group"><button type="button" class="btn btn-info" data-toggle="collapse" data-target="#batchItemDetail" aria-expanded="true" aria-controls="batchItemDetail">Rincian eksemplar</button>';
     $str_input .= '<a href="' . MWB . 'bibliography/pop_pattern.php" height="420px" class="s-btn btn btn-default notAJAX openPopUp notIframe"  title="' . __('Add new pattern') . '">' . __('Add New Pattern') . '</a></div></div>';
-    $str_input .= '<div class="collapse" id="batchItemDetail" style="padding:10px;width:100%; text-align:left !important;">';
+    $str_input .= '<div class="collapse show" id="batchItemDetail" style="padding:10px;width:100%; text-align:left !important;">';
 
+    $str_input .= '<p>Jika menambah eksemplar, pilih lokasi dan tipe koleksi. Koleksi Referensi hanya untuk dibaca di tempat.</p>';
     // location
     $location_q = $dbs->query("SELECT location_id, location_name FROM mst_location");
     $location_options = array(array('', '-- ' . __('Location') . ' --'));
@@ -871,20 +889,22 @@ if (isset($_GET['action']) && $_GET['action'] == 'history') {
         $location_options[] = array($location_d[0], $location_d[1]);
     }
     $str_input .= '<div class="form-group divRow p-1"><div class="col-3">' . __('Location') . '</div>';
-    $str_input .= simbio_form_element::selectList('locationID', $location_options, '', 'class="form-control col-4"') . '</div>';
+    $str_input .= simbio_form_element::selectList('locationID', $location_options, count($location_options)===2 ? $location_options[1][0] : '', 'aria-label="Lokasi" class="form-control col-4"') . '</div>';
 
     // item site
     $str_input .= '<div class="form-group divRow p-1"><div class="col-3">' . __('Shelf Location') . '</div>';
-    $str_input .= simbio_form_element::textField('text', 'itemSite', '', 'class="form-control col-4"') . '</div>';
+    $str_input .= simbio_form_element::textField('text', 'itemSite', '', 'aria-label="Lokasi rak" class="form-control col-4"') . '</div>';
 
     // collection type
     $coll_type_q = $dbs->query("SELECT coll_type_id, coll_type_name FROM mst_coll_type");
+    $tipeAwal = '';
     $coll_type_options = array(array('', '--' . __('Collection Type') . '--'));
     while ($coll_type_d = $coll_type_q->fetch_row()) {
+        if (strtolower(trim($coll_type_d[1])) === 'sirkulasi') $tipeAwal = $coll_type_d[0];
         $coll_type_options[] = array($coll_type_d[0], $coll_type_d[1]);
     }
     $str_input .= '<div class="form-group divRow p-1"><div class="col-3">' . __('Collection Type') . '</div>';
-    $str_input .= simbio_form_element::selectList('collTypeID', $coll_type_options, '', 'class="form-control col-4"') . '</div> ';
+    $str_input .= simbio_form_element::selectList('collTypeID', $coll_type_options, $tipeAwal, 'aria-label="Tipe koleksi" class="form-control col-4"') . '</div> ';
 
     // item status
     $item_status_q = $dbs->query("SELECT item_status_id, item_status_name FROM mst_item_status");
@@ -893,7 +913,7 @@ if (isset($_GET['action']) && $_GET['action'] == 'history') {
         $item_status_options[] = array($item_status_d[0], $item_status_d[1]);
     }
     $str_input .= '<div class="form-group divRow p-1"><div class="col-3">' . __('Item Status') . '</div>';
-    $str_input .= simbio_form_element::selectList('itemStatusID', $item_status_options, '', 'class="form-control col-4"') . '</div> ';
+    $str_input .= simbio_form_element::selectList('itemStatusID', $item_status_options, '', 'aria-label="Status eksemplar" class="form-control col-4"') . '</div> ';
 
     // item source
     $source_options[] = array('1', __('Buy'));

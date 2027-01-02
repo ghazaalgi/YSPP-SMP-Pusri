@@ -42,10 +42,11 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
     // init output var
     $output     = '';
 
-    $title      = $biblio_detail['title'];
-    $biblio_id  = $biblio_detail['biblio_id'];
+    $esc = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
+    $title = $esc($biblio_detail['title']);
+    $biblio_id = (int)$biblio_detail['biblio_id'];
     $detail_url = SWB.'index.php?p=show_detail&id='.$biblio_id.'&keywords='.urlencode($settings['keywords']??'');
-    $cite_url   = SWB.'index.php?p=cite&id='.$biblio_id.'&keywords='.$settings['keywords'];
+    $cite_url   = SWB.'index.php?p=cite&id='.$biblio_id.'&keywords='.urlencode($settings['keywords']??'');
     // $title_link = '<a href="'.$detail_url.'" class="titleField" itemprop="name" property="name" title="'.__('View record detail description for this title').'">'.$title.'</a>';
 
     // image thumbnail
@@ -56,7 +57,7 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
     $thumb_url = './lib/minigalnano/createthumb.php?filename='.urlencode($images_loc).'&width=240';
 
     // notes
-    $notes = getNotes($dbs, $biblio_id);
+    $notes = $esc(getNotes($dbs, $biblio_id));
     $custom_field = '';
     $grid_item_content = '';
     $i = 0;
@@ -66,6 +67,8 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
         foreach ($settings['custom_fields'] as $field => $field_opts) {
             if ($field_opts[0] == 1) {
                 $field_value = (trim($biblio_detail[$field]??'') !== '' ? $biblio_detail[$field] : '-');
+                $field_value = $esc(strip_tags((string)$field_value));
+                $field_opts[1] = $esc($field_opts[1]);
                 $custom_field .= '<dt class="col-sm-3">'.$field_opts[1].'</dt><dd class="col-sm-9">'.$field_value.'</dd>';
                 $grid_item_content .= '<li class="list-group-item"><label>'.$field_opts[1].'</label><span class="text-right">'.$field_value.'</span></li>';
                 $i++;
@@ -80,7 +83,9 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
 
     // availability
     $availability = getAvailability($dbs, $biblio_id, $sysconf);
-    $class_avail = ($availability > 0) ? '' : 'text-danger';
+    $class_avail = $availability > 0 ? 'ys-available' : 'ys-waiting';
+    $stockText = $availability > 0 ? 'Tersedia ' . $availability . ' eksemplar' : 'Belum ada eksemplar yang bisa dipinjam';
+    $stock = '<div class="ys-stock ' . $class_avail . '">' . $stockText . '</div>';
 
     // authors
     $_authors = isset($biblio_detail['author'])?$biblio_detail['author']:biblio_list_model::getAuthors($dbs, $biblio_id, true);
@@ -91,7 +96,7 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
         }
         foreach ($_authors as $a) {
             $a = trim($a);
-            $_authors_string .= '<a href="index.php?author='.urlencode($a).'&search=Search" itemprop="name" property="name" class="btn btn-outline-secondary btn-rounded">'.$a.'</a>';
+            $_authors_string .= '<a href="index.php?author='.urlencode($a).'&search=Search" itemprop="name" property="name" class="btn btn-outline-secondary btn-rounded">'.$esc($a).'</a>';
         }
     }
 
@@ -100,12 +105,13 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
         $output .= '<div id="card-' . $biblio_id . '" class="card item border-0 elevation-1 mb-6">';
         $output .= '<div class="card-body">';
         $output .= '<div class="row">';
-        $output .= '<div class="col-12 col-md-2">';
-        $output .= '<img loading="lazy" src="'.$thumb_url.'" alt="cover" class="img-fluid rounded '.($availability > 0 ?: 'not-available').'" title="' . ($availability > 0 ?:  __('Items is not available')) . '"/>';
+        $output .= '<div class="col-4 col-md-2 ys-cover">';
+        $output .= '<img loading="lazy" src="'.$thumb_url.'" alt="Sampul buku" class="img-fluid rounded '.($availability > 0 ? '' : 'not-available').'" title="' . $stockText . '"/>';
         $output .= '</div>'; // -- close col-2
         $output .= '<div class="col-8">';
-        $output .= '<h5><a title="'.__('View record detail description for this title').'" class="card-link text-dark" href="'.$detail_url.'">'.stripslashes(addEllipsis($title, 80)).'</a></h5>';
-        $output .= createButton($biblio_id, $biblio_detail['title']);
+        $output .= '<h5><a title="'.__('View record detail description for this title').'" class="card-link text-dark" href="'.$detail_url.'">'.$esc(stripslashes(addEllipsis($biblio_detail['title'], 80))).'</a></h5>';
+        $output .= $stock;
+        $output .= createButton($biblio_id, $title);
         $output .= '<div class="d-flex authors flex-wrap py-2">';
         $output .= $_authors_string;
         $output .= '</div>'; // -- close d-flex authors flex-wrap
@@ -127,7 +133,7 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
         $output .= '</div>'; // -- close card availability
         //  $output .= '<a class="btn btn-outline-primary btn-block mt-2 btn-sm" href="'.$detail_url.'">'.__('View Detail').'</a>';
         $output .= '<a class="btn btn-outline-secondary btn-block mt-2 btn-sm" href="'.$detail_url.'&MARC=true" title="Download detail data in MARC" target="_blank">'.__('MARC Download').'</a>';
-        $output .= '<a class="btn btn-outline-secondary btn-block mt-2 btn-sm openPopUp citationLink" href="'.$cite_url.'" title="'.str_replace('{title}', substr($title, 0, 50) , __('Citation for: {title}')).'" target="_blank">'.__('Cite').'</a>';
+        $output .= '<a class="btn btn-outline-secondary btn-block mt-2 btn-sm openPopUp citationLink" href="'.$cite_url.'" title="'.str_replace('{title}', $esc(mb_substr((string)$biblio_detail['title'], 0, 50)) , __('Citation for: {title}')).'" target="_blank">'.__('Cite').'</a>';
         $output .= '</div>'; // -- close col-2
         $output .= '</div>'; // -- close row
         if ($i > 0 && $expand) {
@@ -141,10 +147,10 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
         $output .= '<div class="col-md-3 px-2 grid-item">';
         $output .= '<div class="card p-0 mb-3">';
         $__ = '__';
-        $title_cite = str_replace('{title}', substr($title, 0, 50) , __('Citation for: {title}'));
+        $title_cite = str_replace('{title}', $esc(mb_substr((string)$biblio_detail['title'], 0, 50)) , __('Citation for: {title}'));
         $output .= <<<HTML
 <div class="grid-item--menu dropdown">
-    <a class="dropdown-toggle" role="button" data-toggle="dropdown" aria-expanded="false" data-display="static">
+    <a class="dropdown-toggle" href="#" aria-label="Pilihan buku" role="button" data-toggle="dropdown" aria-expanded="false" data-display="static">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-three-dots-vertical" viewBox="0 0 16 16">
             <path d="M9.5 13a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm0-5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm0-5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/>
         </svg>
@@ -158,16 +164,14 @@ function biblio_list_format($dbs, $biblio_detail, $n, $settings = array(), &$ret
 </div>
 HTML;
         $output .= '<div class="p-5 flex justify-center items-center bg-grey-light">';
-        $output .= '<img loading="lazy" src="'.$thumb_url.'" class="img-fluid img-thumbnail shadow '.($availability > 0 ?: 'not-available').'" title="' . ($availability > 0 ?:  __('Items is not available')) . '"/>';
+        $output .= '<img loading="lazy" src="'.$thumb_url.'" alt="Sampul buku" class="img-fluid img-thumbnail shadow '.($availability > 0 ? '' : 'not-available').'" title="' . $stockText . '"/>';
         $output .= '</div>';
         $output .= '<div class="card-body p-2">';
         $output .= '<a href="'.$detail_url.'" class="text-sm text-decoration-none grid-item--title m-0">'.$title.'</a>';
+        $output .= $stock;
         $output .= '</div>';
         $output .= '<ul class="list-group list-group-flush">';
         $output .= $grid_item_content;
-        if ($availability < 1) {
-            $output .= '<li class="list-group-item text-danger"><span></span><span class="text-center">'.__('Item Not Available').'</span></li>';
-        }
         $output .= '</ul>';
         $output .= '</div>';
         $output .= '</div>';
@@ -182,9 +186,9 @@ HTML;
 
 function getNotes($dbs, $biblio_id)
 {
-    $query = $dbs->query('SELECT notes FROM biblio WHERE biblio_id = ' . $biblio_id);
-    $data = $query->fetch_row();
-    return addEllipsis($data[0], 400);
+    $query = \SLiMS\DB::getInstance()->prepare('SELECT notes FROM biblio WHERE biblio_id = ?');
+    $query->execute([(int)$biblio_id]);
+    return addEllipsis(strip_tags((string)$query->fetchColumn()), 400);
 }
 
 function addEllipsis($string, $length, $end='…')
@@ -201,17 +205,18 @@ function addEllipsis($string, $length, $end='…')
 
 function getAvailability($dbs, $biblio_id, $sysconf)
 {
-    // get total number of this biblio items/copies
-    $_item_q = $dbs->query('SELECT COUNT(*) FROM item WHERE biblio_id='.$biblio_id);
-    $_item_c = $_item_q->fetch_row();
-    // get total number of currently borrowed copies
-    $_borrowed_q = $dbs->query('SELECT COUNT(*) FROM loan AS l INNER JOIN item AS i'
-        .' ON l.item_code=i.item_code WHERE l.is_lent=1 AND l.is_return=0 AND i.biblio_id='.$biblio_id);
-    $_borrowed_c = $_borrowed_q->fetch_row();
-    // total available
-    $_total_avail = $_item_c[0]-$_borrowed_c[0];
-
-    return $_total_avail;
+    // Jadikan tiap eksemplar satu hitungan. Abaikan status nonpinjam dan pinjaman aktif.
+    $query = \SLiMS\DB::getInstance()->prepare(
+        'SELECT COUNT(*) FROM item i
+         LEFT JOIN mst_item_status s ON i.item_status_id = s.item_status_id
+         JOIN mst_coll_type c ON i.coll_type_id=c.coll_type_id
+         JOIN mst_location m ON i.location_id=m.location_id
+         WHERE i.biblio_id = ? AND COALESCE(s.no_loan, 0) = 0
+         AND LOWER(TRIM(c.coll_type_name)) NOT IN (\'reference\',\'referensi\')
+         AND NOT EXISTS (SELECT 1 FROM loan l WHERE l.item_code = i.item_code AND l.is_lent = 1 AND l.is_return = 0)'
+    );
+    $query->execute([(int)$biblio_id]);
+    return (int)$query->fetchColumn();
 }
 
 function createButton(int $biblio_id, string $title)
@@ -220,11 +225,12 @@ function createButton(int $biblio_id, string $title)
                                 Url::getSlimsBaseUri('?p=show_detail&id=' . $biblio_id . '#comment') : 
                                 Url::getSlimsBaseUri('?p=member&destination=' . Url::getSlimsBaseUri('?p=show_detail&id=' . $biblio_id . '#comment')->encode()));
 
+    $commentUrlCondition = htmlspecialchars((string)$commentUrlCondition, ENT_QUOTES, 'UTF-8');
     list($comment,$bookmark,$share) = [__('Comment'), (in_array($biblio_id, $_SESSION['bookmark']??[]) ? __('Bookmarked') : __('Bookmark')),__('Share')];
 
     $setBookmarked = trim(isset($_SESSION['bookmark'][$biblio_id]) ? 'bg-success text-white rounded-lg' : 'text-secondary');
     return <<<HTML
-    <div class="d-flex flex-row text-xs my-1">
+    <div class="d-flex flex-wrap flex-row text-xs my-1">
         <a href="{$commentUrlCondition}" style="cursor: pointer" class="text-decoration-none text-secondary font-weight-bolder mr-1 px-2 py-1">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-chat-left-dots" viewBox="0 0 16 16">
                 <path d="M14 1a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4.414A2 2 0 0 0 3 11.586l-2 2V2a1 1 0 0 1 1-1h12zM2 0a2 2 0 0 0-2 2v12.793a.5.5 0 0 0 .854.353l2.853-2.853A1 1 0 0 1 4.414 12H14a2 2 0 0 0 2-2V2a2 2 0 0 0-2-2H2z"/>

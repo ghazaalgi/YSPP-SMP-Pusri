@@ -89,6 +89,32 @@ if (isset($_GET['logout']) && $_GET['logout'] == '1') {
     ])->to('?p=member');
 }
 
+// Bangun ulang alamat relatif menuju halaman OPAC yang meminta login.
+$memberDestination = (static function ($address): string {
+    if (!is_string($address) || $address === '' || strlen($address) > 2048 ||
+        preg_match('/[\x00-\x20\x7f\\\\]/', $address) || str_starts_with($address, '//')) return '';
+    $url = parse_url($address);
+    if (!$url || isset($url['user']) || isset($url['pass'])) return '';
+    if (isset($url['scheme']) || isset($url['host'])) {
+        $origin = parse_url((string)Url::getSlimsBaseUri());
+        foreach (['scheme','host','port'] as $key) {
+            if (($url[$key] ?? null) !== ($origin[$key] ?? null)) return '';
+        }
+    }
+    if (!in_array($url['path'] ?? '', ['', 'index.php', SWB, SWB . 'index.php'], true)) return '';
+    parse_str($url['query'] ?? '', $params);
+    $page = $params['p'] ?? '';
+    if (!in_array($page, ['usulan_buku', 'show_detail', 'fstream', 'fstream-pdf'], true)) return '';
+    $args = ['p' => $page];
+    foreach (['id', 'fid', 'bid'] as $key) {
+        $value = $params[$key] ?? $_GET[$key] ?? null;
+        if (is_string($value) && ctype_digit($value)) $args[$key] = $value;
+    }
+    $fragment = in_array($url['fragment'] ?? '', ['comment', 'attachment'], true) ? '#' . $url['fragment'] : '';
+    return 'index.php?' . http_build_query($args) . $fragment;
+})($_GET['destination'] ?? '');
+$memberLoginPath = 'index.php?p=member' . ($memberDestination === '' ? '' : '&destination=' . rawurlencode($memberDestination));
+
 // if there is member login action
 if (isset($_POST['logMeIn']) && !$is_member_login) {
     if (!CSRF::validate($_POST)) {
@@ -117,8 +143,8 @@ if (isset($_POST['logMeIn']) && !$is_member_login) {
     if ($logon->process('member')) {
         // write log
         writeLog('member', $username, 'Login', sprintf(__('Login success for member %s from address %s'),$username,ip()));
-        if (isset($_GET['destination']) && Url::isValid($_GET['destination']) && Url::isSelf($_GET['destination'])) {
-            redirect($_GET['destination']);
+        if ($memberDestination !== '') {
+            redirect($memberDestination);
         } else {
             redirect()->toPath('member');
         }
@@ -129,7 +155,7 @@ if (isset($_POST['logMeIn']) && !$is_member_login) {
         // message
         //simbio_security::destroySessionCookie($msg, MEMBER_COOKIES_NAME, SWB, false);
         CSRF::generateToken();
-        redirect()->withMessage('wrong_password', $logon->getError())->to('?p=member');
+        redirect()->withMessage('wrong_password', $logon->getError())->to($memberLoginPath);
     }
 }
 
@@ -267,12 +293,12 @@ if ($is_member_login) :
             $_detail .= '</tr>' . "\n";
         }
         $_detail .= '<tr>' . "\n";
-        $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Member Name') . '</strong></td><td class="value alterCell2" width="30%">' . $_SESSION['m_name'] . '</td>';
-        $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Member ID') . '</strong></td><td class="value alterCell2" width="30%">' . $_SESSION['mid'] . '</td>';
+        $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Member Name') . '</strong></td><td class="value alterCell2" width="30%">' . htmlspecialchars((string)($_SESSION['m_name'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . '</td>';
+        $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Member ID') . '</strong></td><td class="value alterCell2" width="30%">' . htmlspecialchars((string)($_SESSION['mid'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . '</td>';
         $_detail .= '</tr>' . "\n";
         $_detail .= '<tr>' . "\n";
-        $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Member Email') . '</strong></td><td class="value alterCell2" width="30%">' . $_SESSION['m_email'] . '</td>';
-        $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Member Type') . '</strong></td><td class="value alterCell2" width="30%">' . $_SESSION['m_member_type'] . '</td>';
+        $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Member Email') . '</strong></td><td class="value alterCell2" width="30%">' . htmlspecialchars((string)($_SESSION['m_email'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . '</td>';
+        $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Member Type') . '</strong></td><td class="value alterCell2" width="30%">' . htmlspecialchars((string)($_SESSION['m_member_type'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . '</td>';
         $_detail .= '</tr>' . "\n";
         $_detail .= '<tr>' . "\n";
         $_detail .= '<td class="key alterCell" width="15%"><strong>' . __('Register Date') . '</strong></td><td class="value alterCell2" width="30%">' . $_SESSION['m_register_date'] . '</td>';
@@ -398,7 +424,7 @@ if ($is_member_login) :
             'l.loan_date AS \'' . __('Loan Date') . '\'',
             'l.due_date AS \'' . __('Due Date') . '\'');
         $_loan_list->setSQLorder('l.loan_date DESC');
-        $_criteria = sprintf('m.member_id=\'%s\' AND l.is_lent=1 AND is_return=0 ', $_SESSION['mid']);
+        $_criteria = sprintf('m.member_id=\'%s\' AND l.is_lent=1 AND is_return=0 ', $dbs->real_escape_string($_SESSION['mid']));
         $_loan_list->setSQLCriteria($_criteria);
 
         // modify column value
@@ -409,7 +435,21 @@ if ($is_member_login) :
         $_loan_list->using_AJAX = false;
         // return the result
         $_result = $_loan_list->createDataGrid($dbs, $_table_spec, $num_recs_show);
-        $_result = '<div class="memberLoanListInfo my-3">' . $_loan_list->num_rows . ' ' . __('item(s) currently on loan') . ' | <a href="?p=download_current_loan" class="btn btn-sm btn-outline-primary"><i class="fa fa-download"></i>&nbsp;&nbsp;' . __('Download All Current Loan') . '</a> <a href="?p=download_member_loan_report" class="btn btn-sm btn-outline-primary"><i class="fa fa-download"></i>&nbsp;&nbsp;' . __('Download All Loan Report') . '</a></div>' . "\n" . $_result;
+        $_result = '<div class="memberLoanListInfo my-3">' . $_loan_list->num_rows . ' ' . __('item(s) currently on loan') . ' | <a href="?p=download_current_loan" class="btn btn-sm btn-outline-primary"><i class="fa fa-download"></i>&nbsp;&nbsp;' . __('Download All Current Loan') . '</a> <a href="?p=download_member_loan_report" class="btn btn-sm btn-outline-primary"><i class="fa fa-download"></i>&nbsp;&nbsp;Unduh laporan pinjaman</a></div>' . "\n" . $_result;
+        // Hanya tampilkan kewajiban yang masih aktif untuk anggota yang sedang masuk.
+        $barang = $dbs->execute_query("SELECT description FROM fines
+            WHERE member_id=? AND debet=0 AND credit=0 AND description LIKE 'YSPP | Menunggu | %'
+            ORDER BY fines_id DESC", [$_SESSION['mid']]);
+        if ($barang->num_rows) {
+            $_result .= '<section class="alert alert-warning"><h3>Pengganti yang belum diserahkan</h3><ul>';
+            while ($row = $barang->fetch_row()) {
+                $parts = explode(' | ', $row[0]);
+                $teks = ($parts[2]??'') === 'Buku' ?
+                    'Buku hilang '.($parts[4]??'').' · '.($parts[5]??'') : ($parts[3]??'');
+                $_result .= '<li>'.htmlspecialchars($teks, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</li>';
+            }
+            $_result .= '</ul>Bawa pengganti ke petugas perpustakaan agar dicatat.</section>';
+        }
         return $_result;
     }
 
@@ -809,13 +849,13 @@ if ($is_member_login) :
     endif;
     ?>
 
-    <div class="d-flex">
+    <div class="d-flex ys-account">
         <div style="width: 16rem;" class="bg-grey-light p-4" id="member_sidebar">
             <div class="p-4">
-                <img src="<?= $member_image_url ?>" alt="member photo" class="rounded shadow">
+                <img src="<?= htmlspecialchars((string)$member_image_url, ENT_QUOTES, 'UTF-8') ?>" alt="Foto anggota" class="rounded shadow">
             </div>
-            <a href="index.php?p=member&sec=membercard" class="btn btn-primary btn-block" target="_blank"><i class="fas fa-address-card mr-2"></i><?php echo __('View Library Card'); ?></a>
-            <a href="index.php?p=member&logout=1" class="btn btn-danger btn-block"><i class="fas fa-sign-out-alt mr-2"></i><?php echo __('LOGOUT'); ?></a>
+            <a href="index.php?p=member&sec=membercard" class="btn btn-primary btn-block" target="_blank"><i class="fas fa-address-card mr-2"></i>Lihat kartu anggota</a>
+            <a href="index.php?p=member&logout=1" class="btn btn-outline-primary btn-block"><i class="fas fa-sign-out-alt mr-2"></i><?php echo __('LOGOUT'); ?></a>
         </div>
         <div class="flex-grow-1 p-4" id="member_content">
             <div class="text-sm text-grey-dark">
@@ -830,10 +870,11 @@ if ($is_member_login) :
                     ?>
                     <i class="far fa-calendar-times mr-2 text-red"></i>Member expired
                 <?php else: ?>
-                    <i class="far fa-user mr-2 text-green"></i><?php echo $_SESSION['m_member_type']; ?>
+                    <i class="far fa-user mr-2 text-green"></i><?php echo htmlspecialchars((string)$_SESSION['m_member_type'], ENT_QUOTES, 'UTF-8'); ?>
                 <?php endif; ?>
             </div>
-            <h1 class="mb-2">Hi, <?php echo $_SESSION['m_name']; ?> <a href="index.php?p=member&sec=membercard" title="View Library Card" class="btn btn-primary" target="_blank"><i class="fas fa-address-card"></i></a></h1>
+            <?php require SB.'plugins/yspp_layanan/sekolah/Kartu.php'; ?>
+            <h1 class="mb-2">Halo, <?= htmlspecialchars((string)$_SESSION['m_name'], ENT_QUOTES, 'UTF-8') ?> <a href="index.php?p=member&sec=membercard" title="Lihat kartu anggota" aria-label="Lihat kartu anggota" class="btn btn-primary" target="_blank"><i class="fas fa-address-card"></i></a></h1>
             <p id="info" class="w-75 mb-4">
                 <?php echo $info; ?>
             </p>
@@ -1051,13 +1092,13 @@ if ($is_member_login) :
             ?>
         </div>
         <div class="loginInfo">
-            <form action="index.php?p=member&destination=<?= urlencode(simbio_security::xssFree($_GET['destination'] ?? '')) ?>" method="post">
-                <div class="fieldLabel"><?php echo __('Member ID'); ?></div>
+            <form action="<?= htmlspecialchars($memberLoginPath, ENT_QUOTES, 'UTF-8') ?>" method="post">
+                <label class="fieldLabel" for="ys-login-id">ID anggota</label>
                 <div class="login_input"><input class="form-control" type="text" name="memberID"
-                                                placeholder="Enter member ID" required/></div>
-                <div class="fieldLabel marginTop"><?php echo __('Password'); ?></div>
+                                                id="ys-login-id" placeholder="Masukkan ID anggota" autocomplete="username" required/></div>
+                <label class="fieldLabel marginTop" for="ys-login-pass">Kata sandi</label>
                 <div class="login_input"><input class="form-control" type="password" name="memberPassWord"
-                                                placeholder="Enter password" required autocomplete="off"/></div>
+                                                id="ys-login-pass" placeholder="Masukkan kata sandi" required autocomplete="current-password"/></div>
                 <?= \Volnix\CSRF\CSRF::getHiddenInputString() ?>
                 <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token']??'' ?>">
                 <!-- Captcha in form - start -->
@@ -1072,7 +1113,7 @@ if ($is_member_login) :
                     ?>
                 </div>
                 <!-- Captcha in form - end -->
-                <input type="submit" name="logMeIn" value="<?php echo __('Login'); ?>" class="memberButton"/>
+                <input type="submit" name="logMeIn" value="Masuk" class="memberButton btn btn-primary"/>
             </form>
         </div>
     </div>

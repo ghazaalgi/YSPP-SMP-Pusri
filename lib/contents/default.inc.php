@@ -72,7 +72,7 @@ if (isset($_GET['search'])) {
         // initialize criteria
         $criteria = new Criteria;
         $searched_fields = array_intersect($engine->searchable_fields, array_keys($_GET));
-        if (!empty($searched_fields) && !isset($_GET['filter'])) {
+        if (!empty($searched_fields)) {
             // get criteria from advanced search
             foreach ($searched_fields as $field) {
                 $value = !is_array($_GET[$field]) ? trim(strip_tags(urldecode($_GET[$field]))) : '';
@@ -98,13 +98,16 @@ if (isset($_GET['search'])) {
         $filterCriteria = new Criteria;
         if (isset($_GET['filter'])) {
             $filter = utility::filterData('filter', 'get', false, true, true);
-            $filterArr = json_decode($filter, true);
+            $filterArr = is_string($filter) ? json_decode($filter, true) : [];
+            if (!is_array($filterArr)) $filterArr = [];
             unset($filterArr['csrf_token']);
             $filters = [];
             foreach ($filterArr ?? [] as $idx => $x) {
+                if (!is_string($idx) || !is_scalar($x) || (string)$x === '') continue;
+                if ($idx === 'years' && !preg_match('/^\d{1,4};\d{1,4}$/D', (string)$x)) continue;
                 if (strpos($idx, '[') !== false) {
                     $arr = explode('[', $idx);
-                    $filters[$arr[0]][] = $x;
+                    if (!isset($filters[$arr[0]]) || is_array($filters[$arr[0]])) $filters[$arr[0]][] = (string)$x;
                 } else {
                     $filters[$idx] = $x;
                 }

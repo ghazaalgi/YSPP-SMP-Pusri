@@ -100,6 +100,9 @@ if (isset($_POST['removeImage']) && isset($_POST['mimg']) && isset($_POST['img']
 }
 /* member update process */
 if (isset($_POST['saveData']) && $can_read && $can_write) {
+    require_once SB.'plugins/yspp_layanan/Validasi.php';
+    if (!simbio_form_maker::isTokenValid()) ValidasiYspp::tolak('Formulir kedaluwarsa. Buka kembali data anggota.');
+    ValidasiYspp::anggota($dbs);
     // check form validity
     $memberID = trim($_POST['memberID']);
     $memberName = trim($_POST['memberName']);
@@ -543,7 +546,7 @@ if (isset($_POST['detail']) OR (isset($_GET['action']) AND $_GET['action'] == 'd
     // member code
     $str_input  = '<div class="container-fluid">';
     $str_input .= '<div class="row">';
-    $str_input .= simbio_form_element::textField('text', 'memberID', $rec_d['member_id']??'', 'id="memberID" onblur="ajaxCheckID(\''.SWB.'admin/AJAX_check_id.php\', \'member\', \'member_id\', \'msgBox\', \'memberID\')" class="form-control col-4"');
+    $str_input .= simbio_form_element::textField('text', 'memberID', $rec_d['member_id']??'', 'id="memberID" maxlength="20" aria-label="ID anggota atau NIS" onblur="ajaxCheckID(\''.SWB.'admin/AJAX_check_id.php\', \'member\', \'member_id\', \'msgBox\', \'memberID\')" class="form-control col-4"');
     $str_input .= '<div id="msgBox" class="col mt-2"></div>';
     $str_input .= '</div>';
     $str_input .= '</div>';
@@ -570,11 +573,11 @@ if (isset($_POST['detail']) OR (isset($_GET['action']) AND $_GET['action'] == 'd
     // member type
         // get mtype data related to this record from database
         $mtype_query = $dbs->query("SELECT member_type_id, member_type_name FROM mst_member_type");
-        $mtype_options = array();
+        $mtype_options = array(['', 'Pilih kelas atau tipe anggota']);
         while ($mtype_data = $mtype_query->fetch_row()) {
             $mtype_options[] = array($mtype_data[0], $mtype_data[1]);
         }
-    $form->addSelectList('memberTypeID', __('Membership Type').'*', $mtype_options, $rec_d['member_type_id']??'','class="form-control col-4"');
+    $form->addSelectList('memberTypeID', 'Kelas atau tipe anggota*', $mtype_options, $rec_d['member_type_id']??'','required aria-label="Kelas atau tipe anggota" class="form-control col-4"');
     // member gender
     $gender_chbox[0] = array('1', __('Male'));
     $gender_chbox[1] = array('0', __('Female'));
@@ -625,9 +628,9 @@ if (isset($_POST['detail']) OR (isset($_GET['action']) AND $_GET['action'] == 'd
     
     $str_input .= '<div class="custom-file col-4">';
     $str_input .= simbio_form_element::textField('file', 'image_file_input', '', 'id="image_file_input" class="custom-file-input" accept="'.implode(',', $sysconf['allowed_images']).'"');
-    $str_input .= '<label class="custom-file-label" for="image_file_input">Choose file</label>';
+    $str_input .= '<label class="custom-file-label" for="image_file_input">Pilih berkas</label>';
     $str_input .= '</div>';
-    $str_input .= ' <div class="mt-2 ml-2">Maximum '.$sysconf['max_image_upload'].' KB</div>';
+    $str_input .= ' <div class="mt-2 ml-2">Maksimal '.$sysconf['max_image_upload'].' KB</div>';
     $str_input .= '</div>';
     
     if ($sysconf['webcam'] !== false) {
@@ -645,20 +648,20 @@ if (isset($_POST['detail']) OR (isset($_GET['action']) AND $_GET['action'] == 'd
             $str_input .= '<button id="btn_load" type="button" class="btn btn-primary" onclick="loadcam(this)">'.__('Load Camera').'</button>';
             $str_input .= '</div>';
             $str_input .= '<div class="form-group pr-2">';
-            $str_input .= '<select class="form-control" onchange="aspect(this)"><option value="1">1x1</option><option value="2" selected>2x3</option><option value="3">3x4</option></select>';
+            $str_input .= '<select class="form-control" aria-label="Rasio foto" onchange="aspect(this)"><option value="1">1x1</option><option value="2" selected>2x3</option><option value="3">3x4</option></select>';
             $str_input .= '</div>';
             $str_input .= '<div class="form-group pr-2">';
-            $str_input .= '<select class="form-control" id="cmb_format" onchange="if(pause){set();}"><option value="png">PNG</option><option value="jpg">JPEG</option></select>';
+            $str_input .= '<select class="form-control" id="cmb_format" aria-label="Format foto" onchange="if(pause){set();}"><option value="png">PNG</option><option value="jpg">JPEG</option></select>';
             $str_input .= '</div>';
             $str_input .= '<div class="form-group pr-2">';
             $str_input .= '<button id="btn_pause" type="button" class="btn btn-primary" onclick="snapshot(this)" disabled>'.__('Capture').'</button>';
             $str_input .= '</div>';
             $str_input .= '<div class="form-group pr-2">';
-            $str_input .= '<button type="button" id="btn_reset" class="btn btn-danger" onclick="resetvalue()">'.__('Reset').'</button>';
+            $str_input .= '<button type="button" id="btn_reset" class="btn btn-default" onclick="resetvalue()">'.__('Reset').'</button>';
             $str_input .= '</div>';
             $str_input .= '</div>';
-            $str_input .= '<div id="my_container" class="makeHidden_ mt-2" style="width: 400px; height: 300px; border: 1px solid #f4f4f4; position: relative;">';
-            $str_input .= '<video id="my_vid" autoplay width="400" height="300" style="float: left; position: absolute; left: 10;"></video>';
+            $str_input .= '<div id="my_container" aria-label="Pratinjau kamera" role="group" class="makeHidden_ mt-2" style="width: 400px; height: 300px; border: 1px solid #f4f4f4; position: relative;">';
+            $str_input .= '<video id="my_vid" muted playsinline autoplay width="400" height="300" style="float: left; position: absolute; left: 10;"></video>';
             $str_input .= '<canvas id="my_canvas" width="400" height="300" style="float: left; position: absolute; left: 10; visibility: hidden;"></canvas>';
             $str_input .= '<div id="my_frame" style="border: 1px solid #CCC; width: 160px; height: 240px; z-index: 2; margin: auto; position: absolute; top: 0; bottom: 0; left: 0; right: 0;"></div></div>';
             $str_input .= '<canvas id="my_preview" width="160" height="240" style="width: 160px; height: 240px; border: 1px solid #f4f4f4; display: none;"></canvas>';
@@ -687,7 +690,7 @@ if (isset($_POST['detail']) OR (isset($_GET['action']) AND $_GET['action'] == 'd
             }
         }
         echo '<div class="infoBox">
-                <div>'.__('You are going to edit member data').' : <strong>'.$rec_d['member_name'].'</strong></div>
+                <div>'.__('You are going to edit member data').' : <strong>'.htmlspecialchars((string)$rec_d['member_name'],ENT_QUOTES,'UTF-8').'</strong></div>
                 <div>'.__('Last Updated').' '.date('d F Y h:i:s',strtotime($rec_d['last_update'])).' '.$expired_message.'</div>
                 <div>'.__('Leave Password field blank if you don\'t want to change the password').'</div>';
         echo '</div>'."\n";
@@ -755,7 +758,7 @@ $(document).ready(function() {
     });
 
     $('.removeImage').click(function (e) {
-        if (confirm('Are you sure you want to permanently remove this image?')) {
+        if (confirm('Hapus foto ini secara permanen?')) {
             $('#base64picstring').val('');
             return true;
         } else {

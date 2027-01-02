@@ -47,6 +47,36 @@ if (isset($_POST['counter'])) {
     die(Json::stringify(['status' => 'error','message' => __('Invalid CSRF Token! Please refresh the page.'),'image' => 'person.png','new_token' => \Volnix\CSRF\CSRF::getToken()])->withHeader());
   }
 
+  // Explicit visitor modes are optional for older SLiMS themes.
+  $kind = $_POST['visitKind'] ?? null;
+  if ($kind !== null) {
+    $answer = static function (bool $ok, string $message, string $field = 'memberId', string $image = 'person.png') {
+      exit(Json::stringify(['ok' => $ok, 'field' => $field, 'message' => $message,
+        'status' => $ok ? '' : 'error', 'image' => basename($image),
+        'new_token' => \Volnix\CSRF\CSRF::getToken()])->withHeader());
+    };
+    $name = is_string($_POST['memberID'] ?? null) ? trim(strip_tags($_POST['memberID'])) : '';
+    $org = is_string($_POST['institution'] ?? null) ? trim(strip_tags($_POST['institution'])) : '';
+    if (!in_array($kind, ['guest','member'], true)) $answer(false, 'Pilih Anggota atau Tamu.');
+    if ($name === '' || mb_strlen($name) > ($kind === 'guest' ? 255 : 20)) {
+      $answer(false, $kind === 'guest' ? 'Isi nama tamu.' : 'Periksa ID anggota pada kartu.');
+    }
+    if ($kind === 'guest' && ($org === '' || mb_strlen($org) > 100)) {
+      $answer(false, 'Isi asal sekolah atau instansi, maksimal 100 karakter.', 'institution');
+    }
+    if (isset($_GET['room']) && (!is_string($_GET['room']) || strlen($_GET['room']) > 5)) {
+      $answer(false, 'Kode ruang tidak sesuai. Hubungi petugas.');
+    }
+    $_POST['institution'] = $kind === 'guest' ? $org : '';
+    $visitor->record($name);
+    if ($visitor->isInstitutionEmpty()) $answer(false, 'ID anggota tidak ditemukan. Periksa kartu atau pilih Tamu.');
+    if (!$visitor->getResult()) $answer(false, 'Kunjungan belum tercatat. Silakan coba lagi.');
+    // Buku tamu publik hanya mengonfirmasi pencatatan. Foto hanya di layar petugas.
+    $message = $visitor->isAlreadyCheckIn() ? 'Kunjungan sudah tercatat sebelumnya.' : 'Kunjungan berhasil dicatat. Terima kasih!';
+    if ($visitor->isMemberExpire()) $message .= ' Masa anggota habis. Hubungi petugas untuk memperpanjang.';
+    $answer(true, $message, '', $kind === 'guest' ? 'non_member.png' : 'person.png');
+  }
+
   if (trim($_POST['memberID']) == '') {
     die(Json::stringify(['message' => __('Member ID can\'t be empty'), 'image' => 'person.png','new_token' => \Volnix\CSRF\CSRF::getToken()])->withHeader());
   }

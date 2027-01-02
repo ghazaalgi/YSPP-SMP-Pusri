@@ -87,12 +87,12 @@ $imagesDisk = Storage::images();
     </div>
     <?php if (config('registration_info') === null): ?>
     <div class="alert alert-warning m-0">
-      <strong><?= __('Your site is not register') ?></strong>&nbsp;&nbsp;
-      <a href="<?= MWB ?>system/register_site.php" class="btn btn-secondary"><?= __('Register') ?></a>
+      <strong>Situs perpustakaan belum terdaftar di SLiMS.</strong>&nbsp;&nbsp;
+      <a href="<?= MWB ?>system/register_site.php" class="btn btn-secondary">Daftarkan situs</a>
     </div>
     <?php else: ?>
     <div class="alert alert-info m-0">
-      <strong><?= __('Your site is already registered') ?></strong>&nbsp;&nbsp;
+      <strong>Situs perpustakaan sudah terdaftar di SLiMS.</strong>&nbsp;&nbsp;
       <a href="<?= MWB ?>system/register_site.php" class="btn btn-secondary"><?= __('Edit') ?></a>
     </div>
     <?php endif; ?>
@@ -350,9 +350,9 @@ if(isset($sysconf['logo_image']) && $imagesDisk->isExists('default/'.$sysconf['l
 }
 $str_input .= '<div class="custom-file col-3 d-block">';
 $str_input .= simbio_form_element::textField('file', 'image', '', 'class="custom-file-input" id="customFile" accept=".jpg,.jpeg,.png,.gif"');
-$str_input .= '<label class="custom-file-label" for="customFile">'.__('Choose file').'</label>';
+$str_input .= '<label class="custom-file-label" for="customFile">Pilih berkas</label>';
 $str_input .= '</div>';
-$str_input .= '<div class="mt-2 ml-2">Maximum '.$sysconf['max_image_upload'].' KB</div>';
+$str_input .= '<div class="mt-2 ml-2">Maksimal '.$sysconf['max_image_upload'].' KB</div>';
 
 // Web icon
 $str_input .= '<strong class="d-block mt-2">'.__('Favicon').'</strong>';
@@ -363,9 +363,9 @@ if(isset($sysconf['webicon']) && $imagesDisk->isExists('default/'.$sysconf['webi
 }
 $str_input .= '<div class="custom-file col-3">';
 $str_input .= simbio_form_element::textField('file', 'icon', '', 'class="custom-file-input" id="customFile" accept=".ico,.png"');
-$str_input .= '<label class="custom-file-label" for="customFile">'.__('Choose file').'</label>';
+$str_input .= '<label class="custom-file-label" for="customFile">Pilih berkas</label>';
 $str_input .= '</div>';
-$str_input .= '<div class="mt-2 ml-2">Maximum 100 KB</div>';
+$str_input .= '<div class="mt-2 ml-2">Maksimal 100 KB</div>';
 $str_input .= <<<HTML
 <script>
 $('.custom-file input').on('change',function(){

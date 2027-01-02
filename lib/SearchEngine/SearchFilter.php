@@ -138,7 +138,9 @@ trait SearchFilter
         $str = '<form id="search-filter"><ul class="list-group list-group-flush">';
         // $str .= '<input type="hidden" name="csrf_token" value="'.$opac->getCsrf().'">';
 
+        $escape = static fn($text) => htmlspecialchars((string)$text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
         foreach ($this->reOrder($filters) as $index => $filter) {
+            $filter['header'] = $escape($filter['header']);
             if ($index < 1) {
                 $str .= '<li class="list-group-item bg-transparent pl-0 border-top-0">';
             } else {
@@ -146,10 +148,10 @@ trait SearchFilter
             }
 
             $str .= <<<HTML
-                <div class="d-flex justify-content-between align-items-center cursor-pointer" data-toggle="collapse" data-target="#collapse-{$index}">
+                <button type="button" class="btn btn-link d-flex w-100 justify-content-between align-items-center" data-toggle="collapse" data-target="#collapse-{$index}" aria-expanded="true" aria-controls="collapse-{$index}">
                     <strong class="text-sm">{$filter['header']}</strong>
-                    <i class="dropdown-toggle"></i>
-                </div>
+                    <i class="dropdown-toggle" aria-hidden="true"></i>
+                </button>
                 <div class="collapse show text-sm" id="collapse-{$index}"><div class="mt-2">
 HTML;
 
@@ -157,15 +159,16 @@ HTML;
 
             switch ($filter['type']) {
                 case 'range':
-                    list($from, $to) = is_null($value) ? [$filter['from'], $filter['to']] : explode(';', $value);
+                    [$from, $to] = is_string($value) && preg_match('/^\d+;\d+$/D', $value)
+                        ? explode(';', $value) : [(int)$filter['from'], (int)$filter['to']];
                     $str .= <<<HTML
                         <div class="row d-flex justify-content-between align-items-center mb-4">
                             <div class="flex-1">
-                                <input type="text" class="form-control js-input-from" value="0" />
+                                <input type="text" class="form-control js-input-from" aria-label="Tahun awal" value="0" />
                             </div>
-                            <div class="px-3">To</div>
+                            <div class="px-2">s.d.</div>
                             <div class="flex-1">
-                                <input type="text" class="form-control js-input-to" value="0" />
+                                <input type="text" class="form-control js-input-to" aria-label="Tahun akhir" value="0" />
                             </div>
                         </div>
                         <input type="text" class="input-slider" name="{$filter['name']}" value=""
@@ -205,6 +208,9 @@ HTML;
                         $checked = $value == $item['value'] ? 'checked' : '';
                         $clear = ($filter['clear'] ?? false) ? 'clear="'.$filter_name.'"' : '';
 
+                        $item['label'] = $escape($item['label']);
+                        $item['value'] = $escape($item['value']);
+                        $filter_name = $escape($filter_name);
                         $str .= <<<HTML
                             <div class="form-check">
                                 <input class="form-check-input" name="{$filter_name}" type="{$filter['type']}" 
@@ -225,7 +231,7 @@ HTML;
         }
         $str .= '</ul>';
 
-        $str .= '<div class="my-4"><button type="submit" class="btn btn-primary w-100">'.__('Apply Filter').'</button></div>';
+        $str .= '<div class="my-4"><button type="submit" class="btn btn-primary w-100">Terapkan filter</button></div>';
 
         # prepare to sort
         $str .= '<input id="sort" name="sort" type="hidden" value="0" />';

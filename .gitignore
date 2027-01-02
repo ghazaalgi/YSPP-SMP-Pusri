@@ -60,3 +60,15 @@ tarsius
 
 .env
 .htaccess
+
+# Tema dan laporan sekolah, termasuk subfolder baru
+!/template/yspp/
+!/template/yspp/**
+!/plugins/visualisasi_data/
+!/plugins/visualisasi_data/**
+!/plugins/yspp_layanan/
+!/plugins/yspp_layanan/**
+
+# Arsip operasional lokal
+yspp-????-??-??.zip
+.yspp-cadangan/

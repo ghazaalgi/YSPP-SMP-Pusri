@@ -34,6 +34,7 @@ do_checkIP('smc-circulation');
 // start the session
 require SB.'admin/default/session.inc.php';
 require SB.'admin/default/session_check.inc.php';
+require_once SB.'plugins/yspp_layanan/Transaksi.php';
 
 // privileges checking
 $can_read = utility::havePrivilege('circulation', 'r');
@@ -159,10 +160,17 @@ ob_start();
 if (isset($_SESSION['memberID'])) {
     $memberID = trim($_SESSION['memberID']);
     ?>
+    <?php if (!empty($_SESSION['is_pending']) || !empty($_SESSION['is_expire'])): ?>
+    <p class="alert alert-warning" role="status">
+        <?= !empty($_SESSION['is_pending']) ? 'Keanggotaan ditangguhkan.' : 'Masa keanggotaan sudah berakhir.' ?>
+        Peminjaman baru tidak tersedia. Untuk mengembalikan buku, pilih Pinjaman Saat Ini.
+    </p>
+    <?php else: ?>
     <!--item loan form-->
     <div class="s-circulation__loan loanItemCodeInput">
         <form name="itemLoan" id="loanForm" action="circulation_action.php" method="post" class="form-inline">
-            <?php echo __('Insert Item Code/Barcode'); ?>&nbsp;
+            <?= TransaksiYspp::token() ?>
+            <label for="tempLoanID">ID eksemplar atau kode batang</label>
             <input type="text" id="tempLoanID" name="tempLoanID" onKeyUp="triggerKeys()" class="form-control col-md-3"  />
             <input type="submit" value="<?php echo __('Loan'); ?>" id="executeLoan" class="s-btn btn btn-default" />
             <?php if($sysconf['barcode_reader']) : ?>
@@ -170,8 +178,17 @@ if (isset($_SESSION['memberID'])) {
             <?php endif ?>
         </form>
     </div>
-    <script type="text/javascript">$('#tempLoanID').focus();</script>
-    <?php if($sysconf['barcode_reader']) : ?>
+    <?php endif; ?>
+    <script>
+        if (window.frameElement && window.frameElement.id === 'listsFrame') {
+            const pending = window.parent.document.getElementById('ys-pending');
+            const oldError = parent.document.getElementById('ys-kendala');
+            if (oldError) oldError.remove();
+            if (pending) pending.textContent = String(<?= count($_SESSION['temp_loan'] ?? []) ?>);
+        }
+        $('#tempLoanID').focus();
+    </script>
+    <?php if($sysconf['barcode_reader'] && empty($_SESSION['is_pending']) && empty($_SESSION['is_expire'])) : ?>
     <script type="text/javascript">
         $('#barcodeReader').click(function(e){
             e.preventDefault();
@@ -201,7 +218,9 @@ if (isset($_SESSION['memberID'])) {
             $row_class = ($row%2 == 0)?'alterCell':'alterCell2';
 
             // remove link
-            $remove_link = '<a href="circulation_action.php?removeID='.$temp_loan_list_d['item_code'].'" title="'.__('Remove this item').'" class="btn btn-danger btn-sm"><span>'.__('Remove').'</span></a>';
+            $remove_link = '<form method="post" action="circulation_action.php">'.TransaksiYspp::token()
+                .'<button name="removeID" value="'.htmlspecialchars($temp_loan_list_d['item_code'], ENT_QUOTES, 'UTF-8')
+                .'" type="submit" class="btn btn-danger btn-sm">Hapus</button></form>';
 
             // check if manually changes loan and due date allowed
             if ($sysconf['allow_loan_date_change']) {
@@ -214,8 +233,8 @@ if (isset($_SESSION['memberID'])) {
 
             // row colums array
             $fields = array(
-                $remove_link, $temp_loan_list_d['item_code'],
-                $temp_loan_list_d['title'], $loan_date, $due_date);
+                $remove_link, htmlspecialchars((string)$temp_loan_list_d['item_code'], ENT_QUOTES, 'UTF-8'),
+                htmlspecialchars((string)$temp_loan_list_d['title'], ENT_QUOTES, 'UTF-8'), $loan_date, $due_date);
 
             // append data to table row
             $temp_loan_list->appendTableRow($fields);

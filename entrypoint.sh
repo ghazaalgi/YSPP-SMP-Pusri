@@ -1,10 +1,15 @@
 #!/bin/sh
 
+# Tulis literal PHP yang tetap valid untuk nilai berisi tanda petik.
+php_literal() {
+    php -r 'echo var_export(getenv($argv[1]), true);' "$1"
+}
+
 # Write environment variables to env.php
 cat <<EOF >/var/www/html/config/env.php
 <?php
-\$env = "${ENV}";
-\$conditional_environment = "${ENV}";
+\$env = $(php_literal ENV);
+\$conditional_environment = $(php_literal ENV);
 \$based_on_ip = false;
 \$range_ip = [''];
 if (\$based_on_ip) {
@@ -17,7 +22,6 @@ if (\$based_on_ip) {
 EOF
 
 echo "PHP configuration file created: /var/www/html/config/env.php"
-cat /var/www/html/config/env.php
 
 # Write environment variables to database.php
 cat <<EOF >/var/www/html/config/database.php
@@ -27,11 +31,11 @@ return [
     'proxy' => false,
     'nodes' => [
         'SLiMS' => [
-            'host' => '${DB_HOST}',
-            'database' => '${DB_NAME}',
-            'port' => '${DB_PORT}',
-            'username' => '${DB_USER}',
-            'password' => '${DB_PASS}',
+            'host' => $(php_literal DB_HOST),
+            'database' => $(php_literal DB_NAME),
+            'port' => $(php_literal DB_PORT),
+            'username' => $(php_literal DB_USER),
+            'password' => $(php_literal DB_PASS),
             'options' => [
                 'storage_engine' => 'MyISAM'
             ]
@@ -41,7 +45,6 @@ return [
 EOF
 
 echo "PHP configuration file created: /var/www/html/config/database.php"
-cat /var/www/html/config/database.php
 
 # Wait for database to be ready
 echo "Waiting for database to be ready..."

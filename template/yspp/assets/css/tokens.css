@@ -1,0 +1,46 @@
+/* Token bersama untuk tema YSPP, panel petugas dan laporan. */
+:root {
+  --ys-aksi:#1E40AF; --ys-hover:#172F87; --ys-teks:#142B45; --ys-rinci:#475569;
+  --ys-garis:#74859B; --ys-pemisah:#D9E2ED; --ys-latar:#F5F8FC; --ys-kartu:#FFFFFF;
+  --ys-info:#1E40AF; --ys-info-bg:#EFF6FF; --ys-sukses:#166534; --ys-sukses-bg:#ECFDF3;
+  --ys-perhatian:#854D0E; --ys-perhatian-bg:#FFF7E6; --ys-bahaya:#B42318; --ys-bahaya-bg:#FEF3F2;
+  --ys-font:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --ys-1:4px; --ys-2:8px; --ys-3:12px; --ys-4:16px; --ys-6:24px; --ys-8:32px;
+  --ys-kontrol:48px; --ys-radius:8px; --ys-radius-kartu:12px;
+}
+body {font:16px/24px var(--ys-font); color:var(--ys-teks);background-color:var(--ys-latar)}
+body :is(button,input,select,textarea) {font-family:var(--ys-font)}
+body :is(.form-control,.custom-select,input.login_input,select:not([multiple]),textarea) {
+  border:1px solid var(--ys-garis)!important; border-radius:var(--ys-radius);
+  background-color:white; color:var(--ys-teks); min-height:48px; font-size:16px; line-height:24px
+}
+body :is(input,textarea)::placeholder {color:var(--ys-rinci);opacity:1}
+body :is(.btn,.s-btn,.loginButton) {border-radius:var(--ys-radius);white-space:normal}
+body :is(.btn-primary,.loginButton,#start,#circFinish,#quickReturnProcess,[name=saveData],#doSearch,#loanForm input[type=submit]),
+body #loginForm .loginButton,body button[name=submit_usulan] {
+  color:white!important;background:var(--ys-aksi)!important;border:1px solid var(--ys-aksi)!important;
+  min-height:48px; font:600 16px/24px var(--ys-font);padding:8px 16px;text-shadow:none!important;opacity:1;
+}
+body :is(.btn-primary,.loginButton,#start,#circFinish,#quickReturnProcess,[name=saveData],#doSearch,#loanForm input[type=submit]):hover,
+body #loginForm .loginButton:hover,body button[name=submit_usulan]:hover {
+  background:var(--ys-hover)!important;color:white!important;border-color:var(--ys-hover)!important
+}
+body :is(.btn-danger,.s-btn-danger,[name=delete]) {background:var(--ys-bahaya);color:white}
+body :is(.infoBox,.alert-info,.ys-info){background-color:var(--ys-info-bg);color:var(--ys-info)}
+body :is(.alert-success,.successBox,.ys-ok){background-color:var(--ys-sukses-bg)!important;color:var(--ys-sukses)!important}
+body :is(.alert-warning,.ys-warn){background-color:var(--ys-perhatian-bg);color:var(--ys-perhatian)}
+body :is(.errorBox,.alert-danger,.ys-error){background-color:var(--ys-bahaya-bg);color:var(--ys-bahaya)}
+body :is(.ys-info,.ys-error,.ys-ok,.ys-warn){padding:12px 16px;border-radius:8px;line-height:24px}
+body :is(.card,.ys-card) {border-radius:12px;border-color:var(--ys-pemisah);background-color:white}
+body :is(.per_title h2,.ys-heading) {font:700 32px/40px var(--ys-font);color:var(--ys-teks)}
+body small,body .ys-detail {font:14px/20px var(--ys-font)}
+body :focus-visible {outline:3px solid var(--ys-aksi)!important;outline-offset:3px;box-shadow:0 0 0 4px #fff!important;scroll-margin:16px}
+@media(max-width:767px){body :is(.per_title h2,.ys-heading){font-size:24px;line-height:32px}}
+
+body #toast-container > .toast {opacity:1;line-height:20px;background-image:none!important;padding:12px 16px;border:1px solid currentColor;border-radius:8px}
+body #toast-container > .toast-success {background-color:var(--ys-sukses-bg);color:var(--ys-sukses)}
+body #toast-container > .toast-error {background-color:var(--ys-bahaya-bg);color:var(--ys-bahaya)}
+body #toast-container > .toast-warning {background-color:var(--ys-perhatian-bg);color:var(--ys-perhatian)}
+body #toast-container > .toast-info {background-color:var(--ys-info-bg);color:var(--ys-info)}
+body #toast-container .toast-close-button {color:inherit;opacity:1;right:-4px;top:0}
+

@@ -24,6 +24,32 @@ services:
     depends_on:
       - db
 
+  cadangan:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: ["php", "/var/www/html/plugins/yspp_layanan/sekolah/backup.php", "--watch"]
+    command: []
+    restart: unless-stopped
+    environment:
+      - DB_HOST=db
+      - DB_PORT=3306
+      - DB_USER=${DB_USER}
+      - DB_PASS=${DB_PASS}
+      - DB_NAME=${DB_NAME}
+      - YSPP_BACKUP_DAYS=${YSPP_BACKUP_DAYS:-30}
+      - YSPP_BACKUP_HOUR=${YSPP_BACKUP_HOUR:-2}
+    volumes:
+      - appfiles:/var/www/html/files:ro
+      - appimages:/var/www/html/images:ro
+      - apprepo:/var/www/html/repository:ro
+      - ysppbackup:/var/backups/yspp
+    networks:
+      - proxy
+    depends_on:
+      - slims
+      - db
+
   db:
     image: mariadb:lts
     container_name: db
@@ -32,6 +58,7 @@ services:
     volumes:
       - ./install/senayan.sql:/docker-entrypoint-initdb.d/01-senayan.sql
       - ./install/sampledata.sql:/docker-entrypoint-initdb.d/02-sampledata.sql
+      - ./install/yspp-defaults.sql:/docker-entrypoint-initdb.d/03-yspp.sql:ro
       - dbdata:/var/lib/mysql
     environment:
       - MARIADB_ROOT_PASSWORD=${DB_PASS}
@@ -48,3 +75,4 @@ volumes:
   appfiles:
   appimages:
   apprepo:
+  ysppbackup:

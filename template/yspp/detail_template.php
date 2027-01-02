@@ -7,7 +7,7 @@
 $setBookmarked = trim(isset($_SESSION['bookmark'][$biblio_id]) ? 'bg-success text-white rounded-lg px-2 py-1' : 'text-secondary px-2 py-1');
 ?>
 
-<div class="container">
+<div class="container ys-detail">
     <div class="flex flex-wrap">
         <div class="w-64 mb-2">
             <div class="bg-grey-light p-12 rounded">
@@ -23,7 +23,7 @@ $setBookmarked = trim(isset($_SESSION['bookmark'][$biblio_id]) ? 'bg-success tex
                     </svg>
                     <?= in_array($biblio_id, $_SESSION['bookmark']??[]) ? __('Bookmarked') : __('Bookmark') ?>
                 </a>
-                <a href="javascript:void(0)" data-toggle="modal" data-id="<?= $biblio_id ?>" data-title="<?= $title ?>" data-target="#mediaSocialModal" class="text-decoration-none text-secondary font-weight-bolder mr-3 px-2 py-1">
+                <a href="javascript:void(0)" data-toggle="modal" data-id="<?= $biblio_id ?>" data-title="<?= htmlspecialchars((string)$title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) ?>" data-target="#mediaSocialModal" class="text-decoration-none text-secondary font-weight-bolder mr-3 px-2 py-1">
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" class="bi bi-share" viewBox="0 0 16 16">
                         <path d="M13.5 1a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM11 2.5a2.5 2.5 0 1 1 .603 1.628l-6.718 3.12a2.499 2.499 0 0 1 0 1.504l6.718 3.12a2.5 2.5 0 1 1-.488.876l-6.718-3.12a2.5 2.5 0 1 1 0-3.256l6.718-3.12A2.5 2.5 0 0 1 11 2.5zm-8.5 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm11 5.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>
                     </svg>
@@ -34,12 +34,15 @@ $setBookmarked = trim(isset($_SESSION['bookmark'][$biblio_id]) ? 'bg-success tex
         <div class="flex-1 p-0 px-md-4">
             <p class="lead"><i class="fas fa-bookmark text-green"></i> <?= $gmd_name; ?></p>
             <blockquote class="blockquote">
-                <h4 class="mb-2"><?= stripslashes($title); ?></h4>
+                <h4 class="mb-2"><?= htmlspecialchars(stripslashes((string)$title), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) ?></h4>
                 <footer class="blockquote-footer"><?= str_replace("<br />", '; ', $authors); ?></footer>
             </blockquote>
             <hr>
             <p class="text-grey-darker">
-              <?= $notes ? $notes : '<i>'.__('Description Not Available').'</i>'; ?>
+              <strong>Deskripsi buku</strong><br>
+              <?= trim(strip_tags((string)$notes)) !== ''
+                  ? nl2br(htmlspecialchars(strip_tags((string)$notes), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false))
+                  : '<span class="ys-no-description">Deskripsi buku belum ditulis.</span>' ?>
             </p>
             <hr>
 
